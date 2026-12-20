@@ -1,7 +1,12 @@
 .vscode/**
 .vscode-test/**
-out/test/**
+out/**
+!out/extension.js
+node_modules/**
 src/**
+.github/**
+pnpm-lock.yaml
+eslint.config.mjs
 .gitignore
 vsc-extension-quickstart.md
 **/tsconfig.json

@@ -22,7 +22,7 @@
     ],
     "icon": "images/icon.png",
     "engines": {
-        "vscode": "^1.75"
+        "vscode": "^1.75.0"
     },
     "categories": [
         "Other"
@@ -150,8 +150,9 @@
         ]
     },
     "scripts": {
-        "vscode:prepublish": "npm run compile",
+        "vscode:prepublish": "npm run compile && npm run bundle",
         "compile": "tsc -p ./",
+        "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=es2020 --external:vscode --outfile=out/extension.js",
         "lint": "eslint src",
         "watch": "tsc -watch -p ./",
         "check": "npm run compile && npm run lint",
@@ -167,6 +168,7 @@
         "@typescript-eslint/eslint-plugin": "^8.8.0",
         "@typescript-eslint/parser": "^8.8.0",
         "@vscode/test-electron": "^2.4.1",
+        "esbuild": "^0.28.2",
         "eslint": "^9.11.1",
         "glob": "^11.0.0",
         "mocha": "^10.7.3",
