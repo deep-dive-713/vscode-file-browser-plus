@@ -40,25 +40,28 @@ export async function readDetails(path: string): Promise<EntryDetails | undefine
     }
 }
 
-/** Read the details of many entries in parallel, a few at a time. */
+/**
+ * Read the details of many entries in parallel, a few at a time, and report each as soon as it
+ * is known. One entry that never answers (a dead network mount) does not hold back the others.
+ */
 export async function readAllDetails(
     dir: string,
     names: string[],
+    onDetails: (name: string, details: EntryDetails) => void,
+    isCancelled: () => boolean = () => false,
     concurrency = 64,
-): Promise<Map<string, EntryDetails>> {
-    const result = new Map<string, EntryDetails>();
+): Promise<void> {
     let next = 0;
     const worker = async () => {
-        while (next < names.length) {
+        while (next < names.length && !isCancelled()) {
             const name = names[next++];
             const details = await readDetails(OSPath.join(dir, name));
-            if (details) {
-                result.set(name, details);
+            if (details && !isCancelled()) {
+                onDetails(name, details);
             }
         }
     };
     await Promise.all(Array.from({ length: Math.min(concurrency, names.length) }, worker));
-    return result;
 }
 
 /** `drwxr-xr-x` style string, as printed by `ls -l`. */
@@ -180,8 +183,11 @@ export function parseChmod(
 export interface FolderSize {
     bytes: number;
     files: number;
-    /** True when the walk stopped early (time limit or cancel); `bytes` is then a lower bound. */
-    partial: boolean;
+    /** Files and folders that could not be read; when not zero, `bytes` is a lower bound. */
+    unreadable: number;
+    /** True when the time limit passed; `bytes` is then a lower bound. */
+    timedOut: boolean;
+    cancelled: boolean;
 }
 
 /**
@@ -194,18 +200,35 @@ export async function folderSize(
     isCancelled: () => boolean,
 ): Promise<FolderSize> {
     const deadline = Date.now() + timeLimitMs;
-    const result: FolderSize = { bytes: 0, files: 0, partial: false };
+    const result: FolderSize = {
+        bytes: 0,
+        files: 0,
+        unreadable: 0,
+        timedOut: false,
+        cancelled: false,
+    };
+    const countUnreadable = (error: NodeJS.ErrnoException) => {
+        // Something deleted during the walk is not a problem.
+        if (error.code !== "ENOENT") {
+            result.unreadable++;
+        }
+        return undefined;
+    };
     const stack = [root];
     while (stack.length > 0) {
-        if (isCancelled() || (timeLimitMs > 0 && Date.now() > deadline)) {
-            result.partial = true;
+        if (isCancelled()) {
+            result.cancelled = true;
+            break;
+        }
+        if (timeLimitMs > 0 && Date.now() > deadline) {
+            result.timedOut = true;
             break;
         }
         const dir = stack.pop() as string;
-        let entries: FS.Dirent[];
-        try {
-            entries = await FS.promises.readdir(dir, { withFileTypes: true });
-        } catch {
+        const entries = await FS.promises
+            .readdir(dir, { withFileTypes: true })
+            .catch(countUnreadable);
+        if (!entries) {
             continue;
         }
         const files: string[] = [];
@@ -219,7 +242,7 @@ export async function folderSize(
         }
         await Promise.all(
             files.map(async (file) => {
-                const st = await FS.promises.lstat(file).catch(() => undefined);
+                const st = await FS.promises.lstat(file).catch(countUnreadable);
                 if (st) {
                     result.bytes += st.size;
                     result.files++;

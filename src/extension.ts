@@ -14,7 +14,14 @@ import * as OSPath from "path";
 import { Result, None, Option, Some } from "@bodil/opt";
 import { Path, endsWithPathSeparator } from "./path";
 import { Rules } from "./filter";
-import { FileItem, fileRecordCompare, openToSideButton, updateDescription } from "./fileitem";
+import {
+    FileItem,
+    bestMatch,
+    detailsWanted,
+    fileRecordCompare,
+    openToSideButton,
+    updateDescription,
+} from "./fileitem";
 import { action, Action } from "./action";
 import {
     EntryDetails,
@@ -78,12 +85,20 @@ class FileBrowser {
     inActions: boolean = false;
     keepAlive: boolean = false;
     updating: boolean = false;
+    /** Increased for every `update()`, so an older one can tell that it is stale. */
+    updateJob: number = 0;
+    /** The folder whose contents are in `items`, or undefined when something else is listed. */
+    listed?: Path;
+    /** True from clearing the typed text until VS Code confirms it with an empty value. */
+    clearingValue: boolean = false;
     disposed: boolean = false;
     autoCompletion?: AutoCompletion;
     /** Computed folder sizes for this session, keyed by the folder's file system path. */
     folderSizes = new Map<string, string>();
     /** Increased for every folder size calculation, so an older one can tell it is stale. */
     sizeJob: number = 0;
+    /** The folder whose size is being calculated. */
+    sizingFolder?: { path: string; name: string; parent: Path };
 
     actionsButton: QuickInputButton = {
         iconPath: new ThemeIcon("ellipsis"),
@@ -125,7 +140,6 @@ class FileBrowser {
         this.current.onDidTriggerItemButton(this.onDidTriggerItemButton.bind(this));
         this.update().then(() => {
             this.current.placeholder = "Type a file name here to search or open a new file";
-            this.current.busy = false;
         });
     }
 
@@ -162,15 +176,51 @@ class FileBrowser {
         // this.current.enabled = false;
         // `updating` keeps the value reset below from being handled as typing
         // (https://github.com/bodil/vscode-file-browser/pull/57).
+        const job = ++this.updateJob;
+        const isStale = () => this.disposed || this.updateJob !== job;
         this.updating = true;
+        this.listed = undefined;
+        // Clear the text before `show()`, which sends the pending changes to VS Code.
+        this.clearingValue ||= this.current.value !== "";
+        this.current.value = "";
+        this.current.keepScrollPosition = false;
         this.current.show();
         this.current.busy = true;
         this.current.title = this.path.fsPath;
-        this.current.value = "";
 
-        const nodeFs = canUseNodeFs(this.path.uri);
+        try {
+            await this.loadItems(this.path.clone(), isStale);
+        } catch (error) {
+            if (!isStale()) {
+                // Don't leave the previous folder's items under the new title.
+                this.items = [];
+                this.current.items = [];
+                vscode.window.showErrorMessage(
+                    `Can't list "${this.path.fsPath}": ${errorMessage(error)}`,
+                );
+            }
+        }
+        if (isStale()) {
+            return;
+        }
+        this.current.enabled = true;
+        this.current.busy = false;
+        this.updating = false;
+        // Handle what was typed while loading.
+        if (this.current.value !== "" && !this.clearingValue) {
+            this.onDidChangeValue(this.current.value);
+        }
+    }
+
+    /** List `path`, or its actions, unless `isStale()` becomes true before it is loaded. */
+    private async loadItems(path: Path, isStale: () => boolean) {
+        const nodeFs = canUseNodeFs(path.uri);
         const canChmod = nodeFs && !isWindows;
-        const stat = (await Result.await(vscode.workspace.fs.stat(this.path.uri))).unwrap();
+        const stat = (await Result.await(vscode.workspace.fs.stat(path.uri))).unwrap();
+        const hint = this.inActions && canChmod ? await this.modeHint(path) : "";
+        if (isStale()) {
+            return;
+        }
         if (stat && this.inActions && (stat.type & FileType.File) === FileType.File) {
             this.items = [
                 action("$(file) Open this file", Action.OpenFile),
@@ -180,10 +230,7 @@ class FileBrowser {
             ];
             if (canChmod) {
                 this.items.push(
-                    action(
-                        `$(key) Change permissions${await this.modeHint()}`,
-                        Action.ChangePermissions,
-                    ),
+                    action(`$(key) Change permissions${hint}`, Action.ChangePermissions),
                 );
             }
             this.items.push(
@@ -210,10 +257,7 @@ class FileBrowser {
             }
             if (canChmod) {
                 this.items.push(
-                    action(
-                        `$(key) Change permissions${await this.modeHint()}`,
-                        Action.ChangePermissions,
-                    ),
+                    action(`$(key) Change permissions${hint}`, Action.ChangePermissions),
                 );
             }
             this.items.push(
@@ -222,91 +266,151 @@ class FileBrowser {
             );
             this.current.items = this.items;
         } else if (stat && (stat.type & FileType.Directory) === FileType.Directory) {
-            const records = await vscode.workspace.fs.readDirectory(this.path.uri);
-            records.sort(fileRecordCompare);
-            const details: Map<string, EntryDetails> = nodeFs
-                ? await readAllDetails(
-                      this.path.fsPath,
-                      records.map(([name]) => name),
-                  )
-                : new Map();
-            let items = records.map((entry) => {
-                const item = new FileItem(entry, details.get(entry[0]));
-                const size = this.folderSizes.get(OSPath.join(this.path.fsPath, entry[0]));
-                if (size !== undefined) {
-                    item.extraDescription = size;
-                    updateDescription(item);
-                }
-                return item;
-            });
-            if (config(ConfigItem.HideIgnoreFiles)) {
-                const rules = await Rules.forPath(this.path);
-                items = rules.filter(this.path, items);
-            }
-            if (config(ConfigItem.RemoveIgnoredFiles)) {
-                items = items.filter((item) => item.alwaysShow);
-            }
-            this.items = items;
-            this.current.items = items;
-            this.current.activeItems = items.filter((item) => this.file.value === item.name);
+            await this.loadFolder(path, isStale);
         } else {
             this.items = [action("$(new-folder) Create this folder", Action.NewFolder)];
             this.current.items = this.items;
         }
-        this.current.enabled = true;
-        this.current.busy = false;
-        this.updating = false;
     }
 
-    /** ` (now rwxr-xr-x 755)` for the selected item, or an empty string. */
-    async modeHint(): Promise<string> {
+    private async loadFolder(path: Path, isStale: () => boolean) {
+        const records = await vscode.workspace.fs.readDirectory(path.uri);
+        records.sort(fileRecordCompare);
+        let items = records.map((entry) => {
+            const item = new FileItem(entry);
+            item.extraDescription = this.folderSizes.get(OSPath.join(path.fsPath, item.name));
+            return item;
+        });
+        if (config(ConfigItem.HideIgnoreFiles)) {
+            try {
+                const rules = await Rules.forPath(path);
+                items = rules.filter(path, items);
+            } catch (error) {
+                // An unreadable ignore file should not keep the folder from being listed.
+                console.warn(`Ignore rules for "${path.fsPath}": ${errorMessage(error)}`);
+            }
+        }
+        if (config(ConfigItem.RemoveIgnoredFiles)) {
+            items = items.filter((item) => item.alwaysShow);
+        }
+        items.forEach(updateDescription);
+        if (canUseNodeFs(path.uri) && detailsWanted()) {
+            // The details usually arrive at once. If not, show the names without them and fill
+            // them in later.
+            const loading = this.loadDetails(path, items, isStale);
+            await Promise.race([loading, new Promise((resolve) => setTimeout(resolve, 150))]);
+        }
+        if (isStale()) {
+            return;
+        }
+        this.items = items;
+        this.listed = path;
+        this.current.items = items;
+        this.current.activeItems = items.filter((item) => this.file.value === item.name);
+    }
+
+    /** Read the details of `items`, and show them as they arrive once the items are listed. */
+    private async loadDetails(path: Path, items: FileItem[], isStale: () => boolean) {
+        const byName = new Map(items.map((item) => [item.name, item]));
+        let changed = false;
+        const refresh = () => {
+            if (changed && this.items === items) {
+                changed = false;
+                this.refreshList();
+            }
+        };
+        const timer = setInterval(() => (isStale() ? clearInterval(timer) : refresh()), 500);
+        await readAllDetails(
+            path.fsPath,
+            [...byName.keys()],
+            (name, details) => {
+                const item = byName.get(name);
+                if (item) {
+                    item.details = details;
+                    updateDescription(item);
+                    changed = true;
+                }
+            },
+            isStale,
+        );
+        clearInterval(timer);
+        if (!isStale()) {
+            refresh();
+        }
+    }
+
+    /** ` (now rwxr-xr-x 755)` for `path`, or an empty string. */
+    async modeHint(path: Path): Promise<string> {
         // Follow a symbolic link, because changing its permissions changes the target.
-        const st = await FS.promises.stat(this.path.fsPath).catch(() => undefined);
+        const st = await FS.promises.stat(path.fsPath).catch(() => undefined);
         return st ? ` (now ${modeString(st.mode)} ${octalString(st.mode)})` : "";
     }
 
     onDidChangeValue(value: string, isAutoComplete = false) {
-        if (this.inActions || this.updating) {
+        const cleared = this.clearingValue && value === "";
+        if (cleared) {
+            this.clearingValue = false;
+        }
+        if (this.inActions || this.updating || cleared) {
             return;
         }
+        this.clearingValue = false;
 
         if (!isAutoComplete) {
             this.autoCompletion = undefined;
         }
 
-        const existingItem = this.items.find((item) => item.name === value);
-        if (value === "") {
-            this.current.items = this.items;
-            this.current.activeItems = [];
-        } else if (existingItem !== undefined) {
-            this.current.items = this.items;
-            this.current.activeItems = [existingItem];
+        const folder = endsWithPathSeparator(value).value;
+        if (folder === "~") {
+            this.stepIntoFolder(Path.fromFilePath(OS.homedir()));
+        } else if (folder === "..") {
+            this.stepOut();
+        } else if (folder !== undefined) {
+            this.stepIntoFolder(this.path.append(folder));
         } else {
-            endsWithPathSeparator(value).match(
-                (path) => {
-                    if (path === "~") {
-                        this.stepIntoFolder(Path.fromFilePath(OS.homedir()));
-                    } else if (path === "..") {
-                        this.stepOut();
-                    } else {
-                        this.stepIntoFolder(this.path.append(path));
-                    }
-                },
-                () => {
-                    // Put "open as new file" last and don't select it, so that Enter opens the
-                    // best matching existing file (https://github.com/bodil/vscode-file-browser/issues/19).
-                    // When nothing matches, it is the only item left and gets selected.
-                    const newItem = {
-                        label: `$(new-file) ${value}`,
-                        name: value,
-                        description: "Open as new file",
-                        alwaysShow: true,
-                        action: Action.NewFile,
-                    };
-                    this.current.items = [...this.items, newItem];
-                },
-            );
+            this.current.keepScrollPosition = false;
+            const shown = this.itemsFor(value);
+            this.current.items = shown;
+            // VS Code lists the "open as new file" item first, as its label is the typed text.
+            // Select the best matching existing file instead, so that Enter opens it
+            // (https://github.com/bodil/vscode-file-browser/issues/19).
+            const selected =
+                value === ""
+                    ? undefined
+                    : (this.items.find((item) => item.name === value) ??
+                      bestMatch(this.items, value) ??
+                      shown[shown.length - 1]);
+            this.current.activeItems = selected ? [selected] : [];
         }
+    }
+
+    /** `items`, followed by "open as new file" when the typed text is not the name of an item. */
+    private itemsFor(value: string): FileItem[] {
+        if (value === "" || this.items.some((item) => item.name === value)) {
+            return this.items;
+        }
+        const newItem = {
+            label: `$(new-file) ${value}`,
+            name: value,
+            description: "Open as new file",
+            alwaysShow: true,
+            action: Action.NewFile,
+        };
+        return [...this.items, newItem];
+    }
+
+    /** Show changed descriptions, keeping the typed text, the selected item and the scrolling. */
+    private refreshList() {
+        if (!this.listed || this.updating) {
+            return;
+        }
+        const active = this.current.activeItems[0];
+        const shown = this.itemsFor(this.current.value);
+        this.current.keepScrollPosition = true;
+        this.current.items = shown;
+        this.current.activeItems = shown.filter(
+            (item) => active && item.name === active.name && item.action === active.action,
+        );
     }
 
     onDidTriggerButton(button: QuickInputButton) {
@@ -322,7 +426,7 @@ class FileBrowser {
     }
 
     onDidTriggerItemButton(event: vscode.QuickPickItemButtonEvent<FileItem>) {
-        if (event.button === openToSideButton) {
+        if (event.button === openToSideButton && !this.updating) {
             this.openFile(this.path.append(event.item.name).uri, ViewColumn.Beside);
         }
     }
@@ -340,6 +444,10 @@ class FileBrowser {
     }
 
     async stepIn() {
+        // The list still shows the previous folder while updating.
+        if (this.updating) {
+            return;
+        }
         this.activeItem().ifSome(async (item) => {
             if (item.action !== undefined) {
                 this.runAction(item);
@@ -359,14 +467,16 @@ class FileBrowser {
     async stepOut() {
         this.inActions = false;
         if (!this.path.atTop()) {
-            this.pathHistory[this.path.id] = this.activeItem().map((item) => item.name);
+            if (this.listed) {
+                this.pathHistory[this.path.id] = this.activeItem().map((item) => item.name);
+            }
             this.file = this.path.pop();
             await this.update();
         }
     }
 
     async actions() {
-        if (this.inActions) {
+        if (this.inActions || this.updating) {
             return;
         }
         await this.activeItem().match(
@@ -385,7 +495,7 @@ class FileBrowser {
     }
 
     openActiveToSide() {
-        if (this.inActions) {
+        if (this.inActions || this.updating) {
             return;
         }
         this.activeItem().ifSome((item) => {
@@ -396,7 +506,7 @@ class FileBrowser {
     }
 
     tabCompletion(tabNext: boolean) {
-        if (this.inActions) {
+        if (this.inActions || this.updating) {
             return;
         }
 
@@ -429,6 +539,9 @@ class FileBrowser {
     }
 
     onDidAccept() {
+        if (this.updating) {
+            return;
+        }
         this.autoCompletion = undefined;
         this.activeItem().ifSome((item) => {
             if (item.action !== undefined) {
@@ -448,7 +561,26 @@ class FileBrowser {
         this.dispose();
         vscode.workspace
             .openTextDocument(uri)
-            .then((doc) => vscode.window.showTextDocument(doc, column));
+            .then((doc) => vscode.window.showTextDocument(doc, column))
+            .then(undefined, (error) =>
+                vscode.window.showErrorMessage(
+                    `Can't open "${uri.fsPath}": ${errorMessage(error)}`,
+                ),
+            );
+    }
+
+    /**
+     * Open `uri` as a new, unsaved file, or the file itself when it already exists. Returns
+     * false, with a message, when it is a folder.
+     */
+    async openNewFile(uri: Uri): Promise<boolean> {
+        const stat = (await Result.await(vscode.workspace.fs.stat(uri))).unwrap();
+        if (stat && (stat.type & FileType.Directory) === FileType.Directory) {
+            vscode.window.showErrorMessage(`"${uri.fsPath}" is a folder`);
+            return false;
+        }
+        this.openFile(stat ? uri : uri.with({ scheme: "untitled" }));
+        return true;
     }
 
     async rename() {
@@ -512,7 +644,7 @@ class FileBrowser {
         await this.update();
     }
 
-    /** Ask for a name and open it as a new, unsaved file in the listed folder. */
+    /** Ask for a name and open it as a new file in the listed folder. */
     async newFile() {
         const dir = this.folderPath();
         this.keepAlive = true;
@@ -522,13 +654,11 @@ class FileBrowser {
             placeHolder: "File name",
             validateInput: (value) => (value.trim() === "" ? "Enter a file name" : undefined),
         });
-        this.keepAlive = false;
-        if (name !== undefined) {
-            this.openFile(Uri.joinPath(dir.uri, name.trim()).with({ scheme: "untitled" }));
-        } else {
+        if (name === undefined || !(await this.openNewFile(Uri.joinPath(dir.uri, name.trim())))) {
             this.path = dir;
             this.inActions = false;
             this.show();
+            this.keepAlive = false;
             await this.update();
         }
     }
@@ -594,9 +724,11 @@ class FileBrowser {
                 e.isDirectory() ? FileType.Directory : FileType.File,
             ]);
         records.sort(fileRecordCompare);
-        const details = await readAllDetails(
+        const details = new Map<string, EntryDetails>();
+        await readAllDetails(
             folder,
             records.map(([n]) => n),
+            (n, d) => details.set(n, d),
         );
         const items = records.map(([n, type]) => {
             const d = details.get(n);
@@ -690,7 +822,12 @@ class FileBrowser {
             throw new Error("Can't calculate the size of an empty folder name!");
         });
         const parent = this.path.clone();
+        if (this.sizingFolder) {
+            // Only one calculation runs at a time, so this one ends the previous one.
+            this.folderSizes.delete(this.sizingFolder.path);
+        }
         const job = ++this.sizeJob;
+        this.sizingFolder = { path: folder, name, parent };
         this.inActions = false;
         this.file = Some(name);
         this.folderSizes.set(folder, "$(sync~spin) calculating size…");
@@ -700,38 +837,40 @@ class FileBrowser {
         const result = await folderSize(
             folder,
             limitSeconds * 1000,
-            () => this.disposed || this.sizeJob !== job || !this.path.equals(parent),
+            // The path is one level deeper while the actions of an item in `parent` are shown.
+            () =>
+                this.disposed ||
+                this.sizeJob !== job ||
+                !(this.path.equals(parent) || this.folderPath().equals(parent)),
         );
-        if (this.disposed) {
+        if (this.disposed || this.sizeJob !== job) {
             return;
         }
-        if (this.sizeJob !== job || !this.path.equals(parent)) {
+        this.sizingFolder = undefined;
+        if (result.cancelled) {
             this.folderSizes.delete(folder);
-            return;
+        } else {
+            const { bytes, files, unreadable, timedOut } = result;
+            const notes = [`${files.toLocaleString("en-US")}${timedOut ? "+" : ""} files`];
+            if (unreadable > 0) {
+                notes.push(`${unreadable.toLocaleString("en-US")} unreadable`);
+            }
+            if (timedOut) {
+                notes.push(`stopped after ${limitSeconds}s`);
+            }
+            const atLeast = timedOut || unreadable > 0 ? "≥ " : "";
+            this.folderSizes.set(folder, `Σ ${atLeast}${sizeString(bytes)} (${notes.join(", ")})`);
         }
-        const files = result.files.toLocaleString("en-US");
-        this.folderSizes.set(
-            folder,
-            result.partial
-                ? `Σ ≥ ${sizeString(result.bytes)} (${files}+ files, stopped after ${limitSeconds}s)`
-                : `Σ ${sizeString(result.bytes)} (${files} files)`,
-        );
-        this.refreshFolderSize(name, folder);
+        this.refreshFolderSize(name, folder, parent);
     }
 
     /** Show the stored folder size on the item without listing the folder again. */
-    refreshFolderSize(name: string, folder: string) {
+    refreshFolderSize(name: string, folder: string, parent: Path) {
         const item = this.items.find((i) => i.name === name);
-        if (!item || this.inActions) {
-            return;
-        }
-        item.extraDescription = this.folderSizes.get(folder);
-        updateDescription(item);
-        const activeName = this.activeItem().map((i) => i.name);
-        const value = this.current.value;
-        this.current.items = this.items;
-        if (value === "") {
-            this.current.activeItems = this.items.filter((i) => activeName.value === i.name);
+        if (item && this.listed?.equals(parent)) {
+            item.extraDescription = this.folderSizes.get(folder);
+            updateDescription(item);
+            this.refreshList();
         }
     }
 
@@ -744,8 +883,7 @@ class FileBrowser {
             }
             case Action.NewFile: {
                 if (item.name && item.name.length > 0) {
-                    const uri = this.path.append(item.name).uri;
-                    this.openFile(uri.with({ scheme: "untitled" }));
+                    await this.openNewFile(this.path.append(item.name).uri);
                 } else {
                     await this.newFile();
                 }

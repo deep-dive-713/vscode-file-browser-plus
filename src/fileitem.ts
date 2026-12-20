@@ -18,14 +18,15 @@ export class FileItem implements QuickPickItem {
     action?: Action;
     buttons?: QuickInputButton[];
     details?: EntryDetails;
+    /** Shown before the details when an ignore file matches, e.g. `(in .gitignore)`. */
+    ignoredLabel?: string;
     /** Shown after the other details, e.g. a computed folder size. */
     extraDescription?: string;
 
-    constructor(record: [string, FileType], details?: EntryDetails) {
+    constructor(record: [string, FileType]) {
         const [name, fileType] = record;
         this.name = name;
         this.fileType = fileType;
-        this.details = details;
         this.alwaysShow = config(ConfigItem.HideDotfiles) ? !name.startsWith(".") : true;
         switch (this.fileType) {
             case FileType.Directory:
@@ -43,13 +44,15 @@ export class FileItem implements QuickPickItem {
                 this.buttons = [openToSideButton];
                 break;
         }
-        updateDescription(this);
     }
 }
 
-/** Build the `description` (permissions, size, link target, extra text) of a file item. */
+/** Build the `description` (ignore label, permissions, size, link target, extra text). */
 export function updateDescription(item: FileItem) {
     const parts: string[] = [];
+    if (item.ignoredLabel) {
+        parts.push(item.ignoredLabel);
+    }
     const d = item.details;
     if (d) {
         if (!isWindows && config(ConfigItem.ShowPermissions) && d.mode !== undefined) {
@@ -66,6 +69,31 @@ export function updateDescription(item: FileItem) {
         parts.push(item.extraDescription);
     }
     item.description = parts.length > 0 ? parts.join("  ") : undefined;
+}
+
+/** Whether any of the settings that need `readAllDetails` is on. */
+export function detailsWanted(): boolean {
+    return (
+        (!isWindows && !!config(ConfigItem.ShowPermissions)) ||
+        !!config(ConfigItem.ShowSize) ||
+        !!config(ConfigItem.ShowLinkTarget)
+    );
+}
+
+/**
+ * The item that `Enter` should open for the typed text: one whose name starts with it, or else
+ * contains it, ignoring case. The shortest name wins, as in VS Code's own order.
+ */
+export function bestMatch(items: FileItem[], value: string): FileItem | undefined {
+    const text = value.toLowerCase();
+    const shortest = (matches: (name: string) => boolean) =>
+        items
+            .filter((item) => matches(item.name.toLowerCase()))
+            .reduce<FileItem | undefined>(
+                (best, item) => (best && best.name.length <= item.name.length ? best : item),
+                undefined,
+            );
+    return shortest((name) => name.startsWith(text)) ?? shortest((name) => name.includes(text));
 }
 
 export function itemIsDir(item: FileItem): boolean {

@@ -60,7 +60,7 @@ export class Rules {
             if (ignored) {
                 item.alwaysShow = false;
                 if (config(ConfigItem.LabelIgnoredFiles)) {
-                    item.description = `(in ${this.name})`;
+                    item.ignoredLabel = `(in ${this.name})`;
                 }
             }
             return item;
