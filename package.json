@@ -189,7 +189,6 @@
             },
             {
                 "key": "ctrl+f",
-                "mac": "cmd+f",
                 "command": "file-browser-plus.searchSubfolders",
                 "when": "inFileBrowserPlus"
             },

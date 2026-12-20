@@ -108,6 +108,8 @@ class FileBrowser {
     inActions: boolean = false;
     keepAlive: boolean = false;
     private visible = false;
+    /** Whether the first folder has been listed. */
+    private ready = false;
     /** How many `onDidHide` events are still to come from `hide()`. */
     private ownHides = 0;
     updating: boolean = false;
@@ -136,7 +138,7 @@ class FileBrowser {
 
     actionsButton: QuickInputButton = {
         iconPath: new ThemeIcon("ellipsis"),
-        tooltip: "Actions on selected file",
+        tooltip: "Actions on the selected item (Ctrl+A)",
     };
     newFolderButton: QuickInputButton = {
         iconPath: new ThemeIcon("new-folder"),
@@ -144,7 +146,7 @@ class FileBrowser {
     };
     searchButton: QuickInputButton = {
         iconPath: new ThemeIcon("list-tree"),
-        tooltip: "Search subfolders too (on/off)",
+        tooltip: "Search subfolders too: on/off (Ctrl+F)",
     };
     placesButton: QuickInputButton = {
         iconPath: new ThemeIcon("bookmark"),
@@ -152,11 +154,11 @@ class FileBrowser {
     };
     stepOutButton: QuickInputButton = {
         iconPath: new ThemeIcon("arrow-left"),
-        tooltip: "Step out of folder",
+        tooltip: "Go up to the parent folder (←)",
     };
     stepInButton: QuickInputButton = {
         iconPath: new ThemeIcon("arrow-right"),
-        tooltip: "Step into folder",
+        tooltip: "Go into the folder (→)",
     };
 
     constructor(path: Path, file: Option<string>) {
@@ -189,7 +191,8 @@ class FileBrowser {
         this.current.onDidTriggerButton(this.onDidTriggerButton.bind(this));
         this.current.onDidTriggerItemButton(this.onDidTriggerItemButton.bind(this));
         this.update().then(() => {
-            this.current.placeholder = "Type a file name here to search or open a new file";
+            this.ready = true;
+            this.showHint();
         });
     }
 
@@ -225,6 +228,42 @@ class FileBrowser {
         return parent;
     }
 
+    /** The keys that can be used now. */
+    private hint(): string {
+        if (this.inActions) {
+            return "Enter: run · ←: back to the list";
+        }
+        if (this.transfer) {
+            const here = `${this.transfer.move ? "Move" : "Copy"} … here`;
+            return `Go to a folder with ←/→, then choose "${here}"`;
+        }
+        if (this.searching) {
+            return "Searching subfolders · Ctrl+F: this folder only · Ctrl+A: actions · ←: up";
+        }
+        return (
+            "Ctrl+F: search subfolders · Ctrl+A: actions (copy, rename, delete…)" +
+            " · ←/→: up / into folder · Tab: complete"
+        );
+    }
+
+    /** Show the keys below the input, or inside it in versions of VS Code without `prompt`. */
+    private showHint() {
+        let shown = false;
+        if ("prompt" in this.current) {
+            try {
+                this.current.prompt = this.hint();
+                shown = true;
+            } catch {
+                // Some versions have it, but don't let extensions use it yet.
+            }
+        }
+        if (this.ready) {
+            this.current.placeholder = shown
+                ? "Type a file name here to search or open a new file"
+                : this.hint();
+        }
+    }
+
     private title(): string {
         const path = this.path.fsPath;
         if (this.transfer && !this.inActions) {
@@ -255,6 +294,7 @@ class FileBrowser {
         this.current.show();
         this.current.busy = true;
         this.current.title = this.title();
+        this.showHint();
 
         try {
             await this.loadItems(this.path.clone(), isStale);
