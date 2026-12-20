@@ -10,6 +10,9 @@ export enum Action {
     NewFolderHere,
     ChangePermissions,
     FolderSize,
+    AddToWorkspace,
+    CopyPath,
+    OpenTerminal,
 }
 
 export function action(label: string, action: Action, name: string = "") {

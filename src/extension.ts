@@ -234,6 +234,8 @@ class FileBrowser {
                 );
             }
             this.items.push(
+                action("$(copy) Copy the path of this file", Action.CopyPath),
+                action("$(terminal) Open a terminal in this folder", Action.OpenTerminal),
                 action("$(new-file) New file in this folder", Action.NewFile),
                 action("$(new-folder) New folder in this folder", Action.NewFolderHere),
             );
@@ -249,6 +251,14 @@ class FileBrowser {
                     "$(folder-opened) Open this folder in a new window",
                     Action.OpenFolderInNewWindow,
                 ),
+                ...(this.inWorkspace(path)
+                    ? []
+                    : [
+                          action(
+                              "$(root-folder) Add this folder to the workspace",
+                              Action.AddToWorkspace,
+                          ),
+                      ]),
                 action("$(edit) Rename this folder", Action.RenameFile),
                 action("$(trash) Delete this folder", Action.DeleteFile),
             ];
@@ -261,6 +271,8 @@ class FileBrowser {
                 );
             }
             this.items.push(
+                action("$(copy) Copy the path of this folder", Action.CopyPath),
+                action("$(terminal) Open a terminal in this folder", Action.OpenTerminal),
                 action("$(new-file) New file in the parent folder", Action.NewFile),
                 action("$(new-folder) New folder in the parent folder", Action.NewFolderHere),
             );
@@ -361,12 +373,10 @@ class FileBrowser {
         }
 
         const folder = endsWithPathSeparator(value).value;
-        if (folder === "~") {
-            this.stepIntoFolder(Path.fromFilePath(OS.homedir()));
-        } else if (folder === "..") {
+        if (folder === "..") {
             this.stepOut();
         } else if (folder !== undefined) {
-            this.stepIntoFolder(this.path.append(folder));
+            this.stepIntoFolder(this.typedPath(value));
         } else {
             this.current.keepScrollPosition = false;
             const shown = this.itemsFor(value);
@@ -382,6 +392,25 @@ class FileBrowser {
                       shown[shown.length - 1]);
             this.current.activeItems = selected ? [selected] : [];
         }
+    }
+
+    /** The path meant by the typed text: absolute, under the home folder, or in this folder. */
+    private typedPath(value: string): Path {
+        if (/^~[\\/]/.test(value)) {
+            return Path.fromFilePath(OSPath.join(OS.homedir(), value.slice(2)));
+        }
+        if (this.path.uri.scheme === "file") {
+            // On Windows, this takes `/` as the root of the current drive.
+            return Path.fromFilePath(OSPath.resolve(this.path.fsPath, value));
+        }
+        const name = endsWithPathSeparator(value).getOr(value);
+        return value.startsWith("/")
+            ? new Path(this.path.uri.with({ path: name || "/" }))
+            : this.path.append(name);
+    }
+
+    private inWorkspace(folder: Path): boolean {
+        return !!vscode.workspace.workspaceFolders?.some((f) => new Path(f.uri).equals(folder));
     }
 
     /** `items`, followed by "open as new file" when the typed text is not the name of an item. */
@@ -874,6 +903,53 @@ class FileBrowser {
         }
     }
 
+    /** Move to the trash. Where there is none, such as over SSH, ask before deleting for good. */
+    private async deleteItem(uri: Uri, what: string, recursive: boolean) {
+        try {
+            await vscode.workspace.fs.delete(uri, { recursive, useTrash: true });
+            return;
+        } catch (error) {
+            const forever = `$(warning) Delete the ${what} permanently`;
+            const result = await vscode.window.showQuickPick(["$(close) Cancel", forever], {
+                title: "Can't move it to the trash. Delete it permanently? This can't be undone.",
+                placeHolder: errorMessage(error),
+            });
+            if (result !== forever) {
+                return;
+            }
+        }
+        try {
+            await vscode.workspace.fs.delete(uri, { recursive, useTrash: false });
+        } catch (error) {
+            vscode.window.showErrorMessage(`Failed to delete ${what}: ${errorMessage(error)}`);
+        }
+    }
+
+    private addToWorkspace() {
+        const uri = this.path.uri;
+        this.dispose();
+        const count = vscode.workspace.workspaceFolders?.length ?? 0;
+        if (!vscode.workspace.updateWorkspaceFolders(count, 0, { uri })) {
+            vscode.window.showErrorMessage(`Failed to add "${uri.fsPath}" to the workspace`);
+        }
+    }
+
+    private async copyPath() {
+        const path = this.path.fsPath;
+        this.dispose();
+        await vscode.env.clipboard.writeText(path);
+        vscode.window.setStatusBarMessage(`Copied ${path}`, 3000);
+    }
+
+    /** Open a terminal in the selected folder, or in the folder of the selected file. */
+    private async openTerminal() {
+        const stat = (await this.path.stat()).unwrap();
+        const isDir = !!stat && (stat.type & FileType.Directory) === FileType.Directory;
+        const cwd = isDir ? this.path.uri : this.folderPath().uri;
+        this.dispose();
+        vscode.window.createTerminal({ cwd }).show();
+    }
+
     async runAction(item: FileItem) {
         switch (item.action) {
             case Action.NewFolder: {
@@ -883,7 +959,13 @@ class FileBrowser {
             }
             case Action.NewFile: {
                 if (item.name && item.name.length > 0) {
-                    await this.openNewFile(this.path.append(item.name).uri);
+                    const path = this.typedPath(item.name);
+                    const stat = (await path.stat()).unwrap();
+                    if (stat && (stat.type & FileType.Directory) === FileType.Directory) {
+                        await this.stepIntoFolder(path);
+                    } else {
+                        await this.openNewFile(path.uri);
+                    }
                 } else {
                     await this.newFile();
                 }
@@ -937,17 +1019,10 @@ class FileBrowser {
                     throw new Error("Can't delete an empty file name!");
                 });
                 const fileType = isDir ? "folder" : "file";
-                const goAhead = `$(trash) Delete the ${fileType} "${fileName}"`;
+                const goAhead = `$(trash) Move the ${fileType} "${fileName}" to the trash`;
                 const result = await vscode.window.showQuickPick(["$(close) Cancel", goAhead], {});
                 if (result === goAhead) {
-                    const delOp = await Result.await(
-                        vscode.workspace.fs.delete(uri, { recursive: isDir }),
-                    );
-                    if (delOp.isErr()) {
-                        vscode.window.showErrorMessage(
-                            `Failed to delete ${fileType} "${fileName}"`,
-                        );
-                    }
+                    await this.deleteItem(uri, `${fileType} "${fileName}"`, isDir);
                 }
                 this.show();
                 this.keepAlive = false;
@@ -961,6 +1036,18 @@ class FileBrowser {
             }
             case Action.OpenFolderInNewWindow: {
                 vscode.commands.executeCommand("vscode.openFolder", this.path.uri, true);
+                break;
+            }
+            case Action.AddToWorkspace: {
+                this.addToWorkspace();
+                break;
+            }
+            case Action.CopyPath: {
+                await this.copyPath();
+                break;
+            }
+            case Action.OpenTerminal: {
+                await this.openTerminal();
                 break;
             }
             default:
