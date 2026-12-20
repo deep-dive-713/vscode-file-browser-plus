@@ -12,6 +12,7 @@ import * as OS from "os";
 import * as OSPath from "path";
 
 import { Result, None, Option, Some } from "@bodil/opt";
+import { Key, chooseKey, closeKeyList, keyHint, showKeys } from "./hint";
 import { loadCharWidths } from "./measure";
 import { Path, endsWithPathSeparator, isPartOfNetworkPath } from "./path";
 import { Rules } from "./filter";
@@ -25,7 +26,7 @@ import {
     updateDescriptions,
 } from "./fileitem";
 import { lookUpOwner } from "./owners";
-import { addPlace, choosePlace, places } from "./places";
+import { addPlace, choosePlace, places, removeSelectedPlace } from "./places";
 import { listBelow } from "./search";
 import { Transfer, runTransfer } from "./transfer";
 import { action, Action } from "./action";
@@ -150,7 +151,7 @@ class FileBrowser {
     };
     placesButton: QuickInputButton = {
         iconPath: new ThemeIcon("bookmark"),
-        tooltip: "Go to a place",
+        tooltip: "Open or remove a bookmark (Ctrl+B)",
     };
     stepOutButton: QuickInputButton = {
         iconPath: new ThemeIcon("arrow-left"),
@@ -218,6 +219,15 @@ class FileBrowser {
         this.current.show();
     }
 
+    /** Show the list after another one, with the same item selected as before. */
+    private showAgain(selected: readonly FileItem[]) {
+        this.show();
+        this.keepAlive = false;
+        // VS Code selects the first item or none when it shows the list, unless it is sent anew.
+        this.current.items = this.current.items.slice();
+        this.current.activeItems = selected;
+    }
+
     /** The folder whose contents are listed (the parent of the selected item while in actions). */
     folderPath(): Path {
         if (!this.inActions) {
@@ -228,40 +238,64 @@ class FileBrowser {
         return parent;
     }
 
-    /** The keys that can be used now. */
+    /** What can be done now, in one line. */
     private hint(): string {
         if (this.inActions) {
-            return "Enter: run · ←: back to the list";
+            return keyHint("Enter: run", "←: back to the list");
         }
         if (this.transfer) {
             const here = `${this.transfer.move ? "Move" : "Copy"} … here`;
             return `Go to a folder with ←/→, then choose "${here}"`;
         }
-        if (this.searching) {
-            return "Searching subfolders · Ctrl+F: this folder only · Ctrl+A: actions · ←: up";
-        }
-        return (
-            "Ctrl+F: search subfolders · Ctrl+A: actions (copy, rename, delete…)" +
-            " · ←/→: up / into folder · Tab: complete"
-        );
+        const keys = "Ctrl+H: show keys";
+        return this.searching ? keyHint("Searching subfolders", keys) : keys;
     }
 
-    /** Show the keys below the input, or inside it in versions of VS Code without `prompt`. */
+    /** Show the hint below the input, or inside it in versions of VS Code that can't. */
     private showHint() {
-        let shown = false;
-        if ("prompt" in this.current) {
-            try {
-                this.current.prompt = this.hint();
-                shown = true;
-            } catch {
-                // Some versions have it, but don't let extensions use it yet.
-            }
-        }
+        const shown = showKeys(this.current, this.hint());
         if (this.ready) {
-            this.current.placeholder = shown
-                ? "Type a file name here to search or open a new file"
-                : this.hint();
+            const text = "Type a file name here to search or open a new file";
+            this.current.placeholder = shown ? text : `${this.hint()} · ${text}`;
         }
+    }
+
+    /** The keys that can be used now. */
+    private keys(): Key[] {
+        const up = { key: "←", does: "Up to the parent folder", run: () => this.stepOut() };
+        const into = { key: "→", does: "Into the folder", run: () => this.stepIn() };
+        const bookmarks = { key: "Ctrl+B", does: "Bookmarks", run: () => this.showPlaces() };
+        if (this.transfer) {
+            return [bookmarks, up, into];
+        }
+        return [
+            {
+                key: "Ctrl+F",
+                does: this.searching ? "Search this folder only" : "Search subfolders",
+                run: () => this.toggleSearch(),
+            },
+            {
+                key: "Ctrl+A",
+                does: "Actions (copy, rename, delete…)",
+                run: () => this.actions(),
+            },
+            bookmarks,
+            up,
+            into,
+            { key: "Tab", does: "Complete the name", run: () => this.tabCompletion(true) },
+        ];
+    }
+
+    async showKeyList() {
+        if (this.inActions || this.updating) {
+            return;
+        }
+        const selected = this.current.activeItems;
+        this.keepAlive = true;
+        this.hide();
+        const key = await chooseKey(this.keys());
+        this.showAgain(selected);
+        await key?.run();
     }
 
     private title(): string {
@@ -333,7 +367,7 @@ class FileBrowser {
             this.items = [
                 action("$(file) Open this file", Action.OpenFile),
                 action("$(split-horizontal) Open this file to the side", Action.OpenFileBeside),
-                action("$(bookmark) Give this file a short name to open it", Action.AddPlace),
+                action("$(bookmark) Bookmark this file", Action.AddPlace),
                 action("$(files) Copy this file to…", Action.CopyTo),
                 action("$(arrow-swap) Move this file to…", Action.MoveTo),
                 action("$(edit) Rename this file", Action.RenameFile),
@@ -370,7 +404,7 @@ class FileBrowser {
                               Action.AddToWorkspace,
                           ),
                       ]),
-                action("$(bookmark) Give this folder a short name to go to", Action.AddPlace),
+                action("$(bookmark) Bookmark this folder", Action.AddPlace),
                 action("$(files) Copy this folder to…", Action.CopyTo),
                 action("$(arrow-swap) Move this folder to…", Action.MoveTo),
                 action("$(edit) Rename this folder", Action.RenameFile),
@@ -1267,11 +1301,11 @@ class FileBrowser {
     }
 
     async showPlaces() {
+        const selected = this.current.activeItems;
         this.keepAlive = true;
         this.hide();
         const path = await choosePlace();
-        this.show();
-        this.keepAlive = false;
+        this.showAgain(selected);
         if (path) {
             await this.goTo(path);
         }
@@ -1531,6 +1565,9 @@ export function activate(context: vscode.ExtensionContext) {
             await active.value.goTo(path);
         }
     });
+    register("showKeys", () => active.ifSome((active) => active.showKeyList()));
+    register("closeKeys", closeKeyList);
+    register("removeBookmark", removeSelectedPlace);
     register("newFolder", () => active.ifSome((active) => active.newFolder()));
 }
 

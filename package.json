@@ -168,7 +168,17 @@
             },
             {
                 "command": "file-browser-plus.goToPlace",
-                "title": "File Browser Plus: Go to Place"
+                "title": "File Browser Plus: Open Bookmark"
+            },
+            {
+                "command": "file-browser-plus.showKeys",
+                "title": "File Browser Plus: Show Keys",
+                "enablement": "inFileBrowserPlus"
+            },
+            {
+                "command": "file-browser-plus.removeBookmark",
+                "title": "File Browser Plus: Remove Bookmark",
+                "enablement": "inFileBrowserPlusBookmarks"
             }
         ],
         "keybindings": [
@@ -185,6 +195,26 @@
             {
                 "key": "ctrl+a",
                 "command": "file-browser-plus.actions",
+                "when": "inFileBrowserPlus"
+            },
+            {
+                "key": "delete",
+                "command": "file-browser-plus.removeBookmark",
+                "when": "inFileBrowserPlusBookmarks"
+            },
+            {
+                "key": "ctrl+h",
+                "command": "file-browser-plus.showKeys",
+                "when": "inFileBrowserPlus"
+            },
+            {
+                "key": "ctrl+h",
+                "command": "file-browser-plus.closeKeys",
+                "when": "inFileBrowserPlusKeys"
+            },
+            {
+                "key": "ctrl+b",
+                "command": "file-browser-plus.goToPlace",
                 "when": "inFileBrowserPlus"
             },
             {
