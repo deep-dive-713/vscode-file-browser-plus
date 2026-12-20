@@ -10,6 +10,12 @@ export const openToSideButton: QuickInputButton = {
     tooltip: "Open to the side",
 };
 
+/** For the mouse, as a click on an item opens it instead of selecting it. */
+export const itemActionsButton: QuickInputButton = {
+    iconPath: new ThemeIcon("ellipsis"),
+    tooltip: "Actions (Ctrl+A)",
+};
+
 export class FileItem implements QuickPickItem {
     name: string;
     label: string;
@@ -33,17 +39,19 @@ export class FileItem implements QuickPickItem {
         switch (this.fileType) {
             case FileType.Directory:
                 this.label = `$(folder) ${name}`;
+                this.buttons = [itemActionsButton];
                 break;
             case FileType.Directory | FileType.SymbolicLink:
                 this.label = `$(file-symlink-directory) ${name}`;
+                this.buttons = [itemActionsButton];
                 break;
             case FileType.File | FileType.SymbolicLink:
                 this.label = `$(file-symlink-file) ${name}`;
-                this.buttons = [openToSideButton];
+                this.buttons = [openToSideButton, itemActionsButton];
                 break;
             default:
                 this.label = `$(file) ${name}`;
-                this.buttons = [openToSideButton];
+                this.buttons = [openToSideButton, itemActionsButton];
                 break;
         }
     }

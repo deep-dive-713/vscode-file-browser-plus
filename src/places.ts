@@ -73,6 +73,9 @@ export function choosePlace(): Promise<Path | undefined> {
     );
     picker.placeholder = showKeys(picker, keys) ? text : keys;
     picker.matchOnDescription = true;
+    picker.title = "Bookmarks";
+    picker.buttons = [vscode.QuickInputButtons.Back];
+    picker.onDidTriggerButton(() => picker.hide());
     return new Promise((resolve) => {
         const remove = async (item: { name: string }) => {
             if (!(item.name in ownPlaces())) {

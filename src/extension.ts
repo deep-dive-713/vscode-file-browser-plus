@@ -21,6 +21,7 @@ import {
     bestMatch,
     detailsWanted,
     fileRecordCompare,
+    itemActionsButton,
     openToSideButton,
     ownersWanted,
     updateDescriptions,
@@ -137,6 +138,10 @@ class FileBrowser {
     /** The folder whose size is being calculated. */
     sizingFolder?: { path: string; name: string; parent: Path };
 
+    keysButton: QuickInputButton = {
+        iconPath: new ThemeIcon("keyboard"),
+        tooltip: "Show keys (Ctrl+H)",
+    };
     actionsButton: QuickInputButton = {
         iconPath: new ThemeIcon("ellipsis"),
         tooltip: "Actions on the selected item (Ctrl+A)",
@@ -168,6 +173,7 @@ class FileBrowser {
         this.pathHistory = { [this.path.id]: this.file };
         this.current = vscode.window.createQuickPick();
         this.current.buttons = [
+            this.keysButton,
             this.actionsButton,
             this.newFolderButton,
             this.searchButton,
@@ -756,7 +762,9 @@ class FileBrowser {
     }
 
     onDidTriggerButton(button: QuickInputButton) {
-        if (button === this.stepInButton) {
+        if (button === this.keysButton) {
+            this.showKeyList();
+        } else if (button === this.stepInButton) {
             this.stepIn();
         } else if (button === this.stepOutButton) {
             this.stepOut();
@@ -774,6 +782,13 @@ class FileBrowser {
     onDidTriggerItemButton(event: vscode.QuickPickItemButtonEvent<FileItem>) {
         if (event.button === openToSideButton && !this.updating) {
             this.openFile(this.path.append(event.item.name).uri, ViewColumn.Beside);
+        } else if (event.button === itemActionsButton && !this.updating) {
+            if (this.transfer) {
+                this.askForFolder();
+                return;
+            }
+            this.current.activeItems = [event.item];
+            this.actions();
         }
     }
 
