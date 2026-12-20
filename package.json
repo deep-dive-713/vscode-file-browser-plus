@@ -214,6 +214,11 @@
                 "enablement": "inFileBrowserPlus"
             },
             {
+                "command": "file-browser-plus.toggleDotfiles",
+                "title": "File Browser Plus: Show or Hide Dotfiles",
+                "enablement": "inFileBrowserPlus"
+            },
+            {
                 "command": "file-browser-plus.togglePreview",
                 "title": "File Browser Plus: Turn Preview On or Off",
                 "enablement": "inFileBrowserPlus"
@@ -295,6 +300,16 @@
             {
                 "key": "ctrl+s",
                 "command": "file-browser-plus.changeSort",
+                "when": "inFileBrowserPlus"
+            },
+            {
+                "key": "ctrl+enter",
+                "command": "file-browser-plus.openToSide",
+                "when": "inFileBrowserPlus"
+            },
+            {
+                "key": "ctrl+.",
+                "command": "file-browser-plus.toggleDotfiles",
                 "when": "inFileBrowserPlus"
             },
             {

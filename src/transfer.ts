@@ -104,10 +104,12 @@ async function perform(source: Uri, target: Uri, move: boolean, replace: boolean
         await fs.rename(target, backup, { overwrite: false });
     }
     try {
-        if (source.scheme === "file") {
+        if (move && (source.scheme !== "file" || (await onSameDisk(source, target)))) {
+            if (!(await renameInVsCode(source, target))) {
+                throw new Error("VS Code could not move it");
+            }
+        } else if (source.scheme === "file") {
             await (move ? moveOnDisk : copyOnDisk)(source.fsPath, target.fsPath);
-        } else if (move) {
-            await fs.rename(source, target, { overwrite: false });
         } else {
             await fs.copy(source, target, { overwrite: false });
         }
@@ -132,6 +134,23 @@ async function perform(source: Uri, target: Uri, move: boolean, replace: boolean
             );
         });
     }
+}
+
+/**
+ * Rename or move through VS Code, so that open editors follow, and so that extensions such as
+ * the one for TypeScript can offer to update imports, as after a move in the Explorer.
+ */
+export async function renameInVsCode(source: Uri, target: Uri): Promise<boolean> {
+    const edit = new vscode.WorkspaceEdit();
+    edit.renameFile(source, target, { overwrite: false });
+    return vscode.workspace.applyEdit(edit);
+}
+
+/** Whether a move is a rename on one disk, which keeps links and the like as they are. */
+async function onSameDisk(source: Uri, target: Uri): Promise<boolean> {
+    const from = await FS.promises.lstat(source.fsPath);
+    const to = await FS.promises.stat(OSPath.dirname(target.fsPath));
+    return from.dev === to.dev;
 }
 
 /**

@@ -8,7 +8,7 @@ import { EntryDetails, isWindows, modeString, sizeString, timeString } from "./s
 
 export const openToSideButton: QuickInputButton = {
     iconPath: new ThemeIcon("split-horizontal"),
-    tooltip: "Open to the side",
+    tooltip: "Open to the side (Ctrl+Enter)",
 };
 
 /** For the mouse, as a click on an item opens it instead of selecting it. */
@@ -27,6 +27,10 @@ export class FileItem implements QuickPickItem {
     resourceUri?: Uri;
     fileType?: FileType;
     action?: Action;
+    /** For an action on what was typed: run it on the text in the input when chosen. */
+    typed?: boolean;
+    /** For `Action.GoToLine`: the file to open. */
+    target?: string;
     buttons?: QuickInputButton[];
     details?: EntryDetails;
     /** Shown after the details when an ignore file matches, e.g. `(in .gitignore)`. */

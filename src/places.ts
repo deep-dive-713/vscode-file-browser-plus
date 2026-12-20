@@ -47,9 +47,11 @@ const forgetButton: vscode.QuickInputButton = {
 };
 
 interface PlaceItem extends vscode.QuickPickItem {
-    /** The name of a bookmark, or undefined for a recent file or folder and for a separator. */
+    /** The name of a bookmark, or undefined for the others. */
     name?: string;
     path?: Path;
+    /** Whether it is a recent file or folder, which can be removed from the list. */
+    recent?: boolean;
 }
 
 /** Removes the selected place while `choosePlace` is open. */
@@ -72,6 +74,7 @@ function recentItems(heading: string, paths: string[], type: vscode.FileType): P
             path,
             label: prefix + (OSPath.basename(fsPath) || fsPath),
             description: fsPath,
+            recent: true,
             buttons: [forgetButton],
         };
     });
@@ -93,7 +96,18 @@ export function choosePlace(listed?: Path, foldersOnly = false): Promise<Path | 
         const skip = [...bookmarks.map(([, path]) => path), ...(listed ? [listed] : [])].map(
             (path) => path.fsPath,
         );
+        // Each folder of the workspace, when there are several.
+        const roots = vscode.workspace.workspaceFolders ?? [];
+        const rootItems = roots
+            .filter(({ uri }) => roots.length > 1 && !skip.includes(uri.fsPath))
+            .map(({ name, uri }) => ({
+                path: new Path(uri),
+                label: `$(root-folder) ${name}`,
+                description: uri.fsPath,
+            }));
+        skip.push(...rootItems.map(({ path }) => path.fsPath));
         const { folders, files } = recent(editor ? [...skip, editor] : skip);
+        const heading = { label: "Workspace folders", kind: vscode.QuickPickItemKind.Separator };
         picker.items = [
             ...bookmarks.map(([name, path]) => ({
                 name,
@@ -103,6 +117,7 @@ export function choosePlace(listed?: Path, foldersOnly = false): Promise<Path | 
                 // The others come from the defaults or from the settings of the workspace.
                 buttons: name in own ? [removeButton] : [],
             })),
+            ...(rootItems.length > 0 ? [heading, ...rootItems] : []),
             ...recentItems("Recent folders", folders, vscode.FileType.Directory),
             ...(foldersOnly ? [] : recentItems("Recent files", files, vscode.FileType.File)),
         ];
@@ -132,7 +147,7 @@ export function choosePlace(listed?: Path, foldersOnly = false): Promise<Path | 
                 picker.activeItems = next ? [next] : [];
             };
             if (name === undefined) {
-                if (path) {
+                if (path && item.recent) {
                     await forgetRecent(path.fsPath);
                     refreshHere();
                 }
