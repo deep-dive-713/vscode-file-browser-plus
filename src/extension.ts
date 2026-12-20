@@ -12,7 +12,7 @@ import * as OS from "os";
 import * as OSPath from "path";
 
 import { Result, None, Option, Some } from "@bodil/opt";
-import { Path, endsWithPathSeparator } from "./path";
+import { Path, endsWithPathSeparator, isPartOfNetworkPath } from "./path";
 import { Rules } from "./filter";
 import {
     FileItem,
@@ -21,7 +21,7 @@ import {
     fileRecordCompare,
     openToSideButton,
     ownersWanted,
-    updateDescription,
+    updateDescriptions,
 } from "./fileitem";
 import { lookUpOwner } from "./owners";
 import { addPlace, choosePlace, places } from "./places";
@@ -75,6 +75,18 @@ let active: Option<FileBrowser> = None;
 
 function setContext(state: boolean) {
     vscode.commands.executeCommand("setContext", "inFileBrowserPlus", state);
+}
+
+/** Fails when the reason is another one than that nothing exists there. */
+async function statIfExists(uri: Uri): Promise<vscode.FileStat | undefined> {
+    try {
+        return await vscode.workspace.fs.stat(uri);
+    } catch (error) {
+        if (error instanceof vscode.FileSystemError && error.code === "FileNotFound") {
+            return undefined;
+        }
+        throw error;
+    }
 }
 
 function errorMessage(error: unknown): string {
@@ -256,7 +268,7 @@ class FileBrowser {
     private async loadItems(path: Path, isStale: () => boolean) {
         const nodeFs = canUseNodeFs(path.uri);
         const canChmod = nodeFs && !isWindows;
-        const stat = (await Result.await(vscode.workspace.fs.stat(path.uri))).unwrap();
+        const stat = await statIfExists(path.uri);
         const hint = this.inActions && canChmod ? await this.modeHint(path) : "";
         if (isStale()) {
             return;
@@ -344,12 +356,13 @@ class FileBrowser {
             return item;
         });
         items = (await this.ignoreFilter(path))(items);
-        items.forEach(updateDescription);
+        updateDescriptions(items);
         if (canUseNodeFs(path.uri) && detailsWanted()) {
             // The details usually arrive at once. If not, show the names without them and fill
             // them in later.
             const loading = this.loadDetails(path, items, isStale);
             await Promise.race([loading, new Promise((resolve) => setTimeout(resolve, 150))]);
+            updateDescriptions(items);
         }
         if (isStale()) {
             return;
@@ -402,7 +415,7 @@ class FileBrowser {
             for (const item of filter(entries.map((entry) => new FileItem(entry)))) {
                 // List only what matches the typed text.
                 item.alwaysShow = false;
-                updateDescription(item);
+                item.description = item.ignoredLabel;
                 found.push(item);
             }
         };
@@ -467,6 +480,7 @@ class FileBrowser {
         const refresh = () => {
             if (changed && this.items === items) {
                 changed = false;
+                updateDescriptions(items);
                 this.refreshList();
             }
         };
@@ -480,16 +494,12 @@ class FileBrowser {
                     return;
                 }
                 item.details = details;
-                const show = () => {
-                    updateDescription(item);
-                    changed = true;
-                };
-                show();
+                changed = true;
                 if (ownersWanted() && details.uid !== undefined && details.gid !== undefined) {
                     // Until the names are known, the ids are shown.
                     const names = lookUpOwner(details.uid, details.gid);
                     if (names) {
-                        lookups.push(names.then(show));
+                        lookups.push(names.then(() => void (changed = true)));
                     }
                 }
             },
@@ -528,7 +538,8 @@ class FileBrowser {
             !this.searching ||
             /^([\\/]|~[\\/]|\.\.[\\/]|[a-z]:)/i.test(value) ||
             this.placeOf(value) !== undefined;
-        const folder = jump ? endsWithPathSeparator(value).value : undefined;
+        const folder =
+            jump && !isPartOfNetworkPath(value) ? endsWithPathSeparator(value).value : undefined;
         if (folder === "..") {
             this.stepOut();
         } else if (folder !== undefined) {
@@ -607,6 +618,8 @@ class FileBrowser {
         if (
             this.searching ||
             value === "" ||
+            // `\` alone is the root of the drive, and can be opened.
+            (/^\\\\[^\\/]*[\\/]?$/.test(value) && isPartOfNetworkPath(value)) ||
             this.items.some((item) => item.name === value)
         ) {
             return this.items;
@@ -1114,7 +1127,7 @@ class FileBrowser {
         const item = this.items.find((i) => i.name === name);
         if (item && this.listed?.equals(parent)) {
             item.extraDescription = this.folderSizes.get(folder);
-            updateDescription(item);
+            updateDescriptions(this.items);
             this.refreshList();
         }
     }
@@ -1246,7 +1259,17 @@ class FileBrowser {
             case Action.NewFile: {
                 if (item.name && item.name.length > 0) {
                     const path = this.typedPath(item.name);
-                    if ((await path.stat()).isOk()) {
+                    let exists: boolean;
+                    try {
+                        exists = (await statIfExists(path.uri)) !== undefined;
+                    } catch (error) {
+                        // For example, VS Code asks to allow a server in its settings first.
+                        vscode.window.showErrorMessage(
+                            `Can't open "${path.fsPath}": ${errorMessage(error)}`,
+                        );
+                        break;
+                    }
+                    if (exists) {
                         await this.goTo(path);
                     } else {
                         await this.openNewFile(path.uri);

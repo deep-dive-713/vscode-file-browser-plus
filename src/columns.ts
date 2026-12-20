@@ -1,0 +1,132 @@
+import { env } from "vscode";
+
+/*
+ * Line up columns in a list that VS Code draws in a proportional font. An extension can't choose
+ * the font or measure text, so this adds up the widths of the characters in Segoe UI, the font of
+ * VS Code on Windows, and fills the gaps with spaces. Other fonts come close, but not as exactly.
+ *
+ * Widths are in thousandths of the font size.
+ */
+
+/** From U+0020 to U+007E. */
+// prettier-ignore
+const ascii = [
+    274, 284, 392, 591, 539, 818, 800, 230, 302, 302, 417, 684, 217, 400, 217, 390, 539, 539, 539,
+    539, 539, 539, 539, 539, 539, 539, 217, 217, 684, 684, 684, 448, 955, 645, 573, 619, 701, 506,
+    488, 686, 710, 266, 357, 580, 471, 898, 748, 754, 560, 754, 598, 531, 524, 687, 621, 934, 590,
+    553, 570, 302, 379, 302, 684, 415, 268, 509, 588, 462, 589, 523, 313, 589, 566, 242, 242, 497,
+    242, 861, 566, 586, 588, 589, 348, 424, 339, 566, 479, 723, 459, 484, 452, 302, 239, 302, 684,
+];
+
+/** Hiragana and katakana, from U+3041 to U+30FF, in the font of the Japanese VS Code. */
+// prettier-ignore
+const kana = [
+    689, 816, 660, 816, 518, 660, 629, 785, 660, 806, 816, 836, 754, 811, 600, 657, 783, 825, 652,
+    725, 674, 749, 698, 710, 814, 826, 848, 855, 746, 787, 785, 785, 747, 762, 629, 785, 816, 748,
+    802, 715, 722, 855, 780, 848, 877, 816, 855, 864, 864, 816, 842, 842, 816, 826, 826, 816, 816,
+    816, 855, 862, 862, 754, 887, 816, 816, 762, 691, 848, 704, 855, 598, 754, 711, 685, 762, 887,
+    762, 691, 859, 855, 855, 754, 816, 767, 672, 676, 646, 646, 0, 0, 500, 500, 616, 631, 1000,
+    1000, 610, 776, 591, 710, 619, 742, 598, 750, 681, 766, 735, 801, 750, 809, 750, 784, 764, 798,
+    695, 749, 816, 832, 800, 812, 760, 786, 816, 825, 720, 750, 750, 783, 750, 770, 665, 746, 749,
+    750, 785, 690, 705, 760, 746, 733, 830, 650, 781, 810, 808, 680, 706, 712, 686, 741, 762, 816,
+    828, 825, 816, 839, 843, 754, 616, 776, 705, 744, 684, 816, 647, 816, 616, 679, 691, 700, 826,
+    716, 723, 606, 744, 816, 816, 707, 746, 765, 620, 670, 774, 884, 965, 737, 500, 643, 600, 650,
+    1000,
+];
+
+const SPACE = ascii[0];
+/** U+200A, the thinnest space. */
+const HAIR_SPACE = 125;
+/** The description is drawn smaller than the name. */
+const DESCRIPTION_SCALE = 0.9;
+/** Longer names push the columns of their own line to the right, not those of all the others. */
+const MAX_NAME_WIDTH = 24000;
+const GAP = 900;
+
+function charWidth(char: string): number {
+    const code = char.codePointAt(0) ?? 0;
+    if (code >= 0x20 && code < 0x7f) {
+        return ascii[code - 0x20];
+    }
+    if (code >= 0x3041 && code <= 0x30ff && env.language === "ja") {
+        return kana[code - 0x3041];
+    }
+    if (/\p{Mark}|\p{Cf}/u.test(char)) {
+        return 0;
+    }
+    if (code > 0xffff) {
+        return /\p{Extended_Pictographic}/u.test(char) ? 1373 : 1000;
+    }
+    if (code >= 0xff61 && code <= 0xff9f) {
+        return 500; // half-width katakana
+    }
+    return code >= 0x2e80 ? 1000 : 550;
+}
+
+export function textWidth(text: string): number {
+    let width = 0;
+    for (const char of text) {
+        width += char === "\u200a" ? HAIR_SPACE : charWidth(char);
+    }
+    return width;
+}
+
+/** Spaces that are `width` wide, as nearly as possible. */
+function spaces(width: number): string {
+    let best = "";
+    let bestError = Math.abs(width);
+    for (let hair = 0; hair <= 4; hair++) {
+        const count = Math.max(0, Math.round((width - hair * HAIR_SPACE) / SPACE));
+        const error = Math.abs(width - hair * HAIR_SPACE - count * SPACE);
+        if (error < bestError) {
+            bestError = error;
+            best = " ".repeat(count) + "\u200a".repeat(hair);
+        }
+    }
+    return best;
+}
+
+export interface Row {
+    name: string;
+    /** The text of each column, empty where there is none. */
+    cells: string[];
+}
+
+/** The text to show after each name, so that the columns in `rightAligned` and the others line up. */
+export function alignColumns(rows: Row[], rightAligned: number): string[] {
+    const nameWidths = rows.map((row) => textWidth(row.name));
+    const cellWidths = rows.map((row) => row.cells.map(textWidth));
+    const nameColumn = nameWidths.reduce(
+        (max, width) => (width <= MAX_NAME_WIDTH ? Math.max(max, width) : max),
+        0,
+    );
+    // Where each column starts, counted from the end of the name column.
+    const widths: number[] = [];
+    for (const row of cellWidths) {
+        row.forEach((width, i) => (widths[i] = Math.max(widths[i] ?? 0, width)));
+    }
+    const starts: number[] = [];
+    let end = 0;
+    for (const width of widths) {
+        starts.push(end);
+        end += width > 0 ? width + GAP : 0;
+    }
+    return rows.map((row, r) => {
+        let text = "";
+        // Where the text ends so far. The name is drawn larger.
+        let at = (nameWidths[r] - nameColumn) / DESCRIPTION_SCALE;
+        row.cells.forEach((cell, i) => {
+            if (cell === "") {
+                return;
+            }
+            const width = cellWidths[r][i];
+            const target = starts[i] + (i === rightAligned ? widths[i] - width : 0);
+            const gap = spaces(
+                text === "" ? Math.max(0, target - at) : Math.max(GAP / 2, target - at),
+            );
+            text += gap + cell;
+            at += textWidth(gap) + width;
+        });
+        return text;
+    });
+}

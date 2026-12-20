@@ -1,5 +1,6 @@
 import { QuickPickItem, QuickInputButton, FileType, ThemeIcon } from "vscode";
 import { Action } from "./action";
+import { alignColumns } from "./columns";
 import { config, ConfigItem } from "./extension";
 import { ownerName } from "./owners";
 import { EntryDetails, isWindows, modeString, sizeString } from "./stat";
@@ -19,7 +20,7 @@ export class FileItem implements QuickPickItem {
     action?: Action;
     buttons?: QuickInputButton[];
     details?: EntryDetails;
-    /** Shown before the details when an ignore file matches, e.g. `(in .gitignore)`. */
+    /** Shown after the details when an ignore file matches, e.g. `(in .gitignore)`. */
     ignoredLabel?: string;
     /** Shown after the other details, e.g. a computed folder size. */
     extraDescription?: string;
@@ -48,31 +49,37 @@ export class FileItem implements QuickPickItem {
     }
 }
 
-/** Build the `description` (ignore label, permissions, size, link target, extra text). */
-export function updateDescription(item: FileItem) {
-    const parts: string[] = [];
-    if (item.ignoredLabel) {
-        parts.push(item.ignoredLabel);
-    }
+/** The columns of the description. */
+function cells(item: FileItem): string[] {
     const d = item.details;
-    if (d) {
-        if (!isWindows && config(ConfigItem.ShowPermissions) && d.mode !== undefined) {
-            parts.push(modeString(d.mode));
-        }
-        if (ownersWanted() && d.uid !== undefined && d.gid !== undefined) {
-            parts.push(`${ownerName("passwd", d.uid)} ${ownerName("group", d.gid)}`);
-        }
-        if (config(ConfigItem.ShowSize) && !d.isDirectory && d.size !== undefined) {
-            parts.push(sizeString(d.size));
-        }
-        if (config(ConfigItem.ShowLinkTarget) && d.linkTarget !== undefined) {
-            parts.push(`→ ${d.linkTarget}`);
-        }
-    }
-    if (item.extraDescription) {
-        parts.push(item.extraDescription);
-    }
-    item.description = parts.length > 0 ? parts.join("  ") : undefined;
+    const owned = d && ownersWanted() && d.uid !== undefined && d.gid !== undefined;
+    const notes = [
+        item.ignoredLabel,
+        config(ConfigItem.ShowLinkTarget) && d?.linkTarget !== undefined && `→ ${d.linkTarget}`,
+        item.extraDescription,
+    ];
+    return [
+        !isWindows && config(ConfigItem.ShowPermissions) && d?.mode !== undefined
+            ? modeString(d.mode)
+            : "",
+        owned ? ownerName("passwd", d.uid!) : "",
+        owned ? ownerName("group", d.gid!) : "",
+        config(ConfigItem.ShowSize) && d && !d.isDirectory && d.size !== undefined
+            ? sizeString(d.size)
+            : "",
+        notes.filter((note) => note).join("  "),
+    ];
+}
+
+const SIZE_COLUMN = 3;
+
+/** Build the `description` of all items of a folder, with the details in columns. */
+export function updateDescriptions(items: FileItem[]) {
+    const files = items.filter((item) => item.action === undefined);
+    const rows = files.map((item) => ({ name: item.name, cells: cells(item) }));
+    alignColumns(rows, SIZE_COLUMN).forEach((text, i) => {
+        files[i].description = text || undefined;
+    });
 }
 
 /** Whether to show the owner and the group. Windows has no such ids. */

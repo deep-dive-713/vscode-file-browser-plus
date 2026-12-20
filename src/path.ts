@@ -51,6 +51,10 @@ export class Path {
      * Test if the path is at its root.
      */
     atTop(): boolean {
+        if (this.pathUri.scheme === "file" && this.pathUri.authority !== "") {
+            // `\\server\share` is a root. The server itself can't be listed.
+            return /^\/*[^/]*\/*$/.test(this.pathUri.path);
+        }
         return this.pathUri === Uri.joinPath(this.pathUri, "..");
     }
 
@@ -144,6 +148,14 @@ export function endsWithPathSeparator(value: string): Option<string> {
         return Some(value.slice(0, value.length - OSPath.sep.length));
     }
     return None;
+}
+
+/**
+ * Whether more is to come before `value` is a path: the start of `\\server\share\`, as used for
+ * shared folders and WSL. A single `\` may be that too.
+ */
+export function isPartOfNetworkPath(value: string): boolean {
+    return OSPath.sep === "\\" && /^\\(\\[^\\/]*([\\/][^\\/]*)?)?$/.test(value);
 }
 
 /**
