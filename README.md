@@ -34,7 +34,8 @@ Added in File Browser Plus:
   (`u+x,go-w`), like `chmod`. Not available on Windows. For a folder, choose whether to change
   only the folder, the folder and everything under it (like `chmod -R`; symbolic links are
   skipped), or items checked from a list of what is inside the folder. A symbolic mode is worked
-  out from each item's own permissions, so `a+X` adds `x` only to folders and executables.
+  out from each item's own permissions, so `a+X` adds `x` only to folders and executables. As with
+  GNU `chmod`, setuid and setgid on folders are kept unless the mode names them (`g-s`).
 - Create a folder in the listed folder with the "New folder" button in the title bar, the
   `file-browser-plus.newFolder` command, or from the actions. Use `/` to create nested folders.
 - Create a new file from the actions, too.
@@ -45,8 +46,8 @@ Added in File Browser Plus:
   so far.
 - Files have an "Open to the side" button, and there is a `file-browser-plus.openToSide` command
   to bind to a key.
-- When the typed text does not match a file exactly, "Open as new file" is listed last instead of
-  being selected, so `Enter` opens the best matching existing file.
+- `Enter` opens the existing file whose name best matches. "Open as new file" is selected only when
+  no name contains the text.
 
 Permissions, sizes and link targets are read with Node.js directly, so they are shown only for
 files on disk (including the remote side of Remote - SSH and WSL, where the extension runs).

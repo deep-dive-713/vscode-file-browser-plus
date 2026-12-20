@@ -26,7 +26,8 @@ First release as File Browser Plus, a fork of `bodil.file-browser` 0.2.11.
 - Renamed the extension to File Browser Plus. Commands and settings start with
   `file-browser-plus.` and the context key is `inFileBrowserPlus`.
 - Names with numbers are sorted in natural order.
-- "Open as new file" is listed last and not selected (adapted from bodil/vscode-file-browser#24).
+- `Enter` opens the existing file whose name best matches. "Open as new file" is selected only when
+  no name contains the text (adapted from bodil/vscode-file-browser#24).
 
 ### FIXED
 
