@@ -2,10 +2,10 @@ import { env } from "vscode";
 
 /*
  * Line up columns in a list that VS Code draws in a proportional font. An extension can't choose
- * the font or measure text, so this adds up the widths of the characters in Segoe UI, the font of
- * VS Code on Windows, and fills the gaps with spaces. Other fonts come close, but not as exactly.
+ * the font, so this adds up the widths of the characters and fills the gaps with spaces.
  *
- * Widths are in thousandths of the font size.
+ * The widths are measured on the screen, see `measure.ts`. Until then, or if that fails, those of
+ * Segoe UI are used, the font of VS Code on Windows. They are in thousandths of the font size.
  */
 
 /** From U+0020 to U+007E. */
@@ -34,53 +34,112 @@ const kana = [
     1000,
 ];
 
-const SPACE = ascii[0];
-/** U+200A, the thinnest space. */
-const HAIR_SPACE = 125;
+const SPACE = " ";
+/** The thinnest space. */
+const HAIR_SPACE = "\u200a";
 /** The description is drawn smaller than the name. */
 const DESCRIPTION_SCALE = 0.9;
 /** Longer names push the columns of their own line to the right, not those of all the others. */
 const MAX_NAME_WIDTH = 24000;
 const GAP = 900;
 
-function charWidth(char: string): number {
+/** Characters of which one stands for all of its kind. */
+const IDEOGRAPH = 0x6f22;
+const HANGUL = 0xd55c;
+const EMOJI = 0x1f600;
+
+/** The characters to measure: alphabets, punctuation, arrows, kana, and full and half width. */
+export const MEASURED: number[] = [
+    [0x20, 0x7e],
+    [0xa0, 0x52f],
+    [0x2000, 0x206f],
+    [0x2100, 0x22ff],
+    [0x3000, 0x30ff],
+    [0xff00, 0xffef],
+    [IDEOGRAPH, IDEOGRAPH],
+    [HANGUL, HANGUL],
+    [EMOJI, EMOJI],
+].flatMap(([first, last]) => Array.from({ length: last - first + 1 }, (_, i) => first + i));
+
+export interface FontWidths {
+    /** The widths of the `MEASURED` characters. */
+    chars: number[];
+    /** How much closer together or further apart two ASCII characters are, if they are. */
+    pairs: { [pair: string]: number };
+}
+
+/** The widths in the sizes of the name and of the description. */
+export interface CharWidths {
+    name: FontWidths;
+    description: FontWidths;
+}
+type Size = keyof CharWidths;
+
+let measured:
+    { [size in Size]: { chars: Map<number, number>; pairs: Map<string, number> } } | undefined;
+
+export function setCharWidths(widths: CharWidths) {
+    const toMaps = ({ chars, pairs }: FontWidths) => ({
+        chars: new Map(MEASURED.map((code, i) => [code, chars[i]])),
+        pairs: new Map(Object.entries(pairs)),
+    });
+    measured = { name: toMaps(widths.name), description: toMaps(widths.description) };
+}
+
+function charWidth(char: string, size: Size): number {
     const code = char.codePointAt(0) ?? 0;
+    if (/\p{Mark}|\p{Cf}/u.test(char)) {
+        return 0;
+    }
+    const widths = measured?.[size].chars;
+    const width = widths?.get(code);
+    if (width !== undefined) {
+        return width;
+    }
+    if (/\p{Extended_Pictographic}/u.test(char) && code > 0xffff) {
+        return widths?.get(EMOJI) ?? 1373;
+    }
+    if (code >= 0xac00 && code <= 0xd7a3) {
+        return widths?.get(HANGUL) ?? 920;
+    }
     if (code >= 0x20 && code < 0x7f) {
         return ascii[code - 0x20];
     }
     if (code >= 0x3041 && code <= 0x30ff && env.language === "ja") {
         return kana[code - 0x3041];
     }
-    if (/\p{Mark}|\p{Cf}/u.test(char)) {
-        return 0;
-    }
-    if (code > 0xffff) {
-        return /\p{Extended_Pictographic}/u.test(char) ? 1373 : 1000;
+    if (char === HAIR_SPACE) {
+        return 125;
     }
     if (code >= 0xff61 && code <= 0xff9f) {
         return 500; // half-width katakana
     }
-    return code >= 0x2e80 ? 1000 : 550;
+    return code >= 0x2e80 ? (widths?.get(IDEOGRAPH) ?? 1000) : 550;
 }
 
-export function textWidth(text: string): number {
+function textWidth(text: string, size: Size): number {
+    const pairs = measured?.[size].pairs;
     let width = 0;
+    let previous = "";
     for (const char of text) {
-        width += char === "\u200a" ? HAIR_SPACE : charWidth(char);
+        width += charWidth(char, size) + (pairs?.get(previous + char) ?? 0);
+        previous = char;
     }
     return width;
 }
 
 /** Spaces that are `width` wide, as nearly as possible. */
 function spaces(width: number): string {
+    const space = charWidth(SPACE, "description");
+    const hairSpace = charWidth(HAIR_SPACE, "description");
     let best = "";
     let bestError = Math.abs(width);
     for (let hair = 0; hair <= 4; hair++) {
-        const count = Math.max(0, Math.round((width - hair * HAIR_SPACE) / SPACE));
-        const error = Math.abs(width - hair * HAIR_SPACE - count * SPACE);
+        const count = Math.max(0, Math.round((width - hair * hairSpace) / space));
+        const error = Math.abs(width - hair * hairSpace - count * space);
         if (error < bestError) {
             bestError = error;
-            best = " ".repeat(count) + "\u200a".repeat(hair);
+            best = SPACE.repeat(count) + HAIR_SPACE.repeat(hair);
         }
     }
     return best;
@@ -94,8 +153,8 @@ export interface Row {
 
 /** The text to show after each name, so that the columns in `rightAligned` and the others line up. */
 export function alignColumns(rows: Row[], rightAligned: number): string[] {
-    const nameWidths = rows.map((row) => textWidth(row.name));
-    const cellWidths = rows.map((row) => row.cells.map(textWidth));
+    const nameWidths = rows.map((row) => textWidth(row.name, "name"));
+    const cellWidths = rows.map((row) => row.cells.map((cell) => textWidth(cell, "description")));
     const nameColumn = nameWidths.reduce(
         (max, width) => (width <= MAX_NAME_WIDTH ? Math.max(max, width) : max),
         0,
@@ -125,7 +184,7 @@ export function alignColumns(rows: Row[], rightAligned: number): string[] {
                 text === "" ? Math.max(0, target - at) : Math.max(GAP / 2, target - at),
             );
             text += gap + cell;
-            at += textWidth(gap) + width;
+            at += textWidth(gap, "description") + width;
         });
         return text;
     });

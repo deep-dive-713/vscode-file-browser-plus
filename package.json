@@ -139,6 +139,10 @@
                 "title": "File Browser Plus: Rename"
             },
             {
+                "command": "file-browser-plus.measureFont",
+                "title": "File Browser Plus: Line Up Columns Again (After Changing the Font)"
+            },
+            {
                 "command": "file-browser-plus.stepIn",
                 "title": "File Browser Plus: Step In"
             },

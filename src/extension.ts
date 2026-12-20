@@ -12,6 +12,7 @@ import * as OS from "os";
 import * as OSPath from "path";
 
 import { Result, None, Option, Some } from "@bodil/opt";
+import { loadCharWidths } from "./measure";
 import { Path, endsWithPathSeparator, isPartOfNetworkPath } from "./path";
 import { Rules } from "./filter";
 import {
@@ -106,6 +107,9 @@ class FileBrowser {
     pathHistory: { [path: string]: Option<string> };
     inActions: boolean = false;
     keepAlive: boolean = false;
+    private visible = false;
+    /** How many `onDidHide` events are still to come from `hide()`. */
+    private ownHides = 0;
     updating: boolean = false;
     /** Increased for every `update()`, so an older one can tell that it is stale. */
     updateJob: number = 0;
@@ -170,6 +174,12 @@ class FileBrowser {
         ];
         this.current.placeholder = "Preparing the file list...";
         this.current.onDidHide(() => {
+            if (this.ownHides > 0) {
+                // This may arrive only after the list was shown again.
+                this.ownHides--;
+                return;
+            }
+            this.visible = false;
             if (!this.keepAlive) {
                 this.dispose();
             }
@@ -191,11 +201,16 @@ class FileBrowser {
     }
 
     hide() {
+        if (this.visible) {
+            this.visible = false;
+            this.ownHides++;
+        }
         this.current.hide();
         setContext(false);
     }
 
     show() {
+        this.visible = true;
         setContext(true);
         this.current.show();
     }
@@ -236,6 +251,7 @@ class FileBrowser {
             this.current.value = "";
         }
         this.current.keepScrollPosition = false;
+        this.visible = true;
         this.current.show();
         this.current.busy = true;
         this.current.title = this.title();
@@ -641,6 +657,14 @@ class FileBrowser {
                 action: Action.GoToPlace,
             }));
         return [...this.items, ...placeItems, ...(this.transfer ? [] : [newItem])];
+    }
+
+    /** Line up the details again, after the widths of the characters became known. */
+    realign() {
+        if (this.listed && !this.searching) {
+            updateDescriptions(this.items);
+            this.refreshList();
+        }
     }
 
     /** Show changed descriptions, keeping the typed text, the selected item and the scrolling. */
@@ -1396,7 +1420,28 @@ export function activate(context: vscode.ExtensionContext) {
             vscode.commands.registerCommand(`file-browser-plus.${name}`, callback),
         );
 
-    register("open", () => {
+    let measuring = false;
+    /** Resolves to false if it is running already, for another command. */
+    const measure = async (again = false): Promise<boolean> => {
+        if (measuring) {
+            return false;
+        }
+        measuring = true;
+        const changed = await loadCharWidths(context, again).catch((error) => {
+            console.warn(`Can't measure the font: ${errorMessage(error)}`);
+            return false;
+        });
+        measuring = false;
+        if (changed) {
+            active.ifSome((active) => active.realign());
+        } else if (again) {
+            vscode.window.showErrorMessage("Can't measure the font");
+        }
+        return true;
+    };
+    register("measureFont", () => measure(true));
+
+    register("open", async () => {
         const document = vscode.window.activeTextEditor?.document;
         const workspaceFolder =
             vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
@@ -1406,8 +1451,11 @@ export function activate(context: vscode.ExtensionContext) {
             path = new Path(document.uri);
             file = path.pop();
         }
-        active = Some(new FileBrowser(path, file));
-        setContext(true);
+        // The first time, before the list is shown, as the tab for it could close the list.
+        if (await measure()) {
+            active = Some(new FileBrowser(path, file));
+            setContext(true);
+        }
     });
     register("rename", () =>
         active
@@ -1437,7 +1485,7 @@ export function activate(context: vscode.ExtensionContext) {
             return;
         }
         const path = await choosePlace();
-        if (path) {
+        if (path && (await measure())) {
             active = Some(new FileBrowser(path.parent(), None));
             setContext(true);
             await active.value.goTo(path);
