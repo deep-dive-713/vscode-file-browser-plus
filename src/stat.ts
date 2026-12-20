@@ -117,6 +117,9 @@ export function sizeString(size: number): string {
  * Parse a `chmod` mode: either octal (`644`, `0755`, `4755`) or symbolic (`u+x`, `go-w`,
  * `a=rX`, several clauses separated by commas). Returns the new permission bits, or an error
  * message.
+ *
+ * Like GNU `chmod`, the setuid and setgid bits of a folder are kept unless the mode names them
+ * (`2755`, `g-s`) or is octal with five digits (`00755`).
  */
 export function parseChmod(
     input: string,
@@ -124,8 +127,9 @@ export function parseChmod(
     isDirectory: boolean,
 ): number | string {
     const text = input.trim();
-    if (/^[0-7]{1,4}$/.test(text)) {
-        return parseInt(text, 8);
+    if (/^0?[0-7]{1,4}$/.test(text)) {
+        const bits = parseInt(text, 8);
+        return isDirectory && text.length < 5 ? bits | (currentMode & 0o6000) : bits;
     }
     let mode = currentMode & 0o7777;
     for (const clause of text.split(",")) {
@@ -163,6 +167,9 @@ export function parseChmod(
             let clear = 0;
             for (const w of who) {
                 clear |= w === "u" ? 0o4700 : w === "g" ? 0o2070 : 0o1007;
+            }
+            if (isDirectory) {
+                clear &= ~0o6000;
             }
             mode = (mode & ~clear) | mask;
         }
@@ -223,50 +230,68 @@ export async function folderSize(
     return result;
 }
 
-/** `root` and every folder and file under it. Symbolic links are skipped, not followed. */
-export async function listTree(root: string): Promise<string[]> {
-    const result = [root];
-    const stack = [root];
-    while (stack.length > 0) {
-        const dir = stack.pop() as string;
-        const entries = await FS.promises
-            .readdir(dir, { withFileTypes: true })
-            .catch(() => [] as FS.Dirent[]);
-        for (const entry of entries) {
-            const full = OSPath.join(dir, entry.name);
-            if (entry.isDirectory()) {
-                result.push(full);
-                stack.push(full);
-            } else if (entry.isFile()) {
-                result.push(full);
-            }
-        }
-    }
-    return result;
+export interface ChmodResult {
+    changed: number;
+    /** Paths whose mode could not be changed. */
+    failed: string[];
+    /** Folders whose contents could not be listed, so nothing under them was changed. */
+    unreadable: string[];
 }
 
 /**
- * Apply a `chmod` mode to each path. A symbolic mode (`u+x`, `a+X`) is worked out from each
- * path's own current mode. Returns the paths that could not be changed.
+ * Apply a `chmod` mode to each path, and with `recursive` to everything under it. A symbolic
+ * mode (`u+x`, `a+X`) is worked out from each path's own current mode. Symbolic links are never
+ * followed; those found inside a folder are skipped.
  */
-export async function chmodAll(paths: string[], input: string): Promise<string[]> {
-    const failed: string[] = [];
-    for (const path of paths) {
+export async function chmodAll(
+    paths: string[],
+    input: string,
+    recursive = false,
+): Promise<ChmodResult> {
+    const result: ChmodResult = { changed: 0, failed: [], unreadable: [] };
+
+    const apply = async (path: string, mode: number) => {
+        try {
+            await FS.promises.chmod(path, mode);
+            result.changed++;
+        } catch {
+            result.failed.push(path);
+        }
+    };
+
+    const visit = async (path: string) => {
         const st = await FS.promises.lstat(path).catch(() => undefined);
-        if (!st || st.isSymbolicLink()) {
-            failed.push(path);
-            continue;
+        const mode = st && parseChmod(input, st.mode, st.isDirectory());
+        if (!st || st.isSymbolicLink() || typeof mode !== "number") {
+            result.failed.push(path);
+            return;
         }
-        const mode = parseChmod(input, st.mode, st.isDirectory());
-        const ok =
-            typeof mode === "number" &&
-            (await FS.promises.chmod(path, mode).then(
-                () => true,
-                () => false,
-            ));
-        if (!ok) {
-            failed.push(path);
+        if (!recursive || !st.isDirectory()) {
+            await apply(path, mode);
+            return;
         }
+        // The owner needs `r` and `x` on a folder to reach its contents. When the new mode takes
+        // them away, change the folder after its contents; otherwise before, as it may add them.
+        const contentsFirst = (mode & 0o500) !== 0o500;
+        if (!contentsFirst) {
+            await apply(path, mode);
+        }
+        try {
+            for (const entry of await FS.promises.readdir(path, { withFileTypes: true })) {
+                if (entry.isDirectory() || entry.isFile()) {
+                    await visit(OSPath.join(path, entry.name));
+                }
+            }
+        } catch {
+            result.unreadable.push(path);
+        }
+        if (contentsFirst) {
+            await apply(path, mode);
+        }
+    };
+
+    for (const path of paths) {
+        await visit(path);
     }
-    return failed;
+    return result;
 }

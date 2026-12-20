@@ -1,5 +1,12 @@
 import * as vscode from "vscode";
-import { Uri, FileType, QuickInputButton, ThemeIcon, ViewColumn } from "vscode";
+import {
+    Uri,
+    FileType,
+    InputBoxValidationSeverity,
+    QuickInputButton,
+    ThemeIcon,
+    ViewColumn,
+} from "vscode";
 import * as FS from "fs";
 import * as OS from "os";
 import * as OSPath from "path";
@@ -13,7 +20,6 @@ import {
     EntryDetails,
     canUseNodeFs,
     chmodAll,
-    listTree,
     folderSize,
     isWindows,
     modeString,
@@ -39,10 +45,23 @@ export function config<A>(item: ConfigItem): A | undefined {
     return vscode.workspace.getConfiguration("file-browser-plus").get(item);
 }
 
+/** What a permission change applies to. */
+interface PermissionTargets {
+    paths: string[];
+    recursive: boolean;
+    /** Whether any of the paths is a folder. */
+    hasFolder: boolean;
+    description: string;
+}
+
 let active: Option<FileBrowser> = None;
 
 function setContext(state: boolean) {
     vscode.commands.executeCommand("setContext", "inFileBrowserPlus", state);
+}
+
+function errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
 }
 
 interface AutoCompletion {
@@ -241,7 +260,8 @@ class FileBrowser {
 
     /** ` (now rwxr-xr-x 755)` for the selected item, or an empty string. */
     async modeHint(): Promise<string> {
-        const st = await FS.promises.lstat(this.path.fsPath).catch(() => undefined);
+        // Follow a symbolic link, because changing its permissions changes the target.
+        const st = await FS.promises.stat(this.path.fsPath).catch(() => undefined);
         return st ? ` (now ${modeString(st.mode)} ${octalString(st.mode)})` : "";
     }
 
@@ -519,23 +539,25 @@ class FileBrowser {
      * items picked from inside the folder.
      */
     async changePermissions() {
-        const target = this.path.fsPath;
-        const targetName = OSPath.basename(target);
         this.keepAlive = true;
         this.hide();
-        const st = await FS.promises.stat(target).catch(() => undefined);
-        if (!st) {
-            vscode.window.showErrorMessage(`Can't read "${target}"`);
-        } else {
-            const paths = st.isDirectory() ? await this.choosePermissionTargets(target) : [target];
-            if (paths && paths.length > 0) {
-                await this.askAndChmod(
-                    paths,
-                    paths.length === 1
-                        ? OSPath.basename(paths[0])
-                        : `${paths.length} items in ${targetName}`,
-                );
+        try {
+            // For a symbolic link, change the file or folder it points to.
+            const target = await FS.promises.realpath(this.path.fsPath);
+            const st = await FS.promises.stat(target);
+            const targets = st.isDirectory()
+                ? await this.choosePermissionTargets(target)
+                : {
+                      paths: [target],
+                      recursive: false,
+                      hasFolder: false,
+                      description: OSPath.basename(target),
+                  };
+            if (targets && targets.paths.length > 0) {
+                await this.askAndChmod(targets);
             }
+        } catch (error) {
+            vscode.window.showErrorMessage(`Can't change permissions: ${errorMessage(error)}`);
         }
         this.file = this.path.pop();
         this.inActions = false;
@@ -545,7 +567,7 @@ class FileBrowser {
     }
 
     /** Ask which items of a folder to change. Returns undefined when cancelled. */
-    async choosePermissionTargets(folder: string): Promise<string[] | undefined> {
+    async choosePermissionTargets(folder: string): Promise<PermissionTargets | undefined> {
         const name = OSPath.basename(folder);
         const only = `$(folder) Only the folder "${name}"`;
         const recursive = `$(list-tree) "${name}" and everything under it (chmod -R)`;
@@ -553,21 +575,18 @@ class FileBrowser {
         const scope = await vscode.window.showQuickPick([only, recursive, pick], {
             placeHolder: `Change the permissions of which items?`,
         });
-        if (scope === only) {
-            return [folder];
-        }
-        if (scope === recursive) {
-            return vscode.window.withProgress(
-                { location: vscode.ProgressLocation.Window, title: `Listing ${name}…` },
-                () => listTree(folder),
-            );
+        if (scope === only || scope === recursive) {
+            return {
+                paths: [folder],
+                recursive: scope === recursive,
+                hasFolder: true,
+                description: scope === recursive ? `${name} and everything under it` : name,
+            };
         }
         if (scope !== pick) {
             return undefined;
         }
-        const entries = await FS.promises
-            .readdir(folder, { withFileTypes: true })
-            .catch(() => [] as FS.Dirent[]);
+        const entries = await FS.promises.readdir(folder, { withFileTypes: true });
         const records = entries
             .filter((e) => e.isDirectory() || e.isFile())
             .map((e): [string, FileType] => [
@@ -588,47 +607,75 @@ class FileBrowser {
                         ? `${modeString(d.mode)} ${octalString(d.mode)}`
                         : undefined,
                 name: n,
+                isFolder: type === FileType.Directory,
             };
         });
         const chosen = await vscode.window.showQuickPick(items, {
             canPickMany: true,
             placeHolder: `Check the items in ${name} to change (Space to check, Enter to accept)`,
         });
-        return chosen?.map((item) => OSPath.join(folder, item.name));
+        return (
+            chosen && {
+                paths: chosen.map((item) => OSPath.join(folder, item.name)),
+                recursive: false,
+                hasFolder: chosen.some((item) => item.isFolder),
+                description:
+                    chosen.length === 1 ? chosen[0].name : `${chosen.length} items in ${name}`,
+            }
+        );
     }
 
-    /** Ask for a mode and apply it to `paths`. */
-    async askAndChmod(paths: string[], what: string) {
-        const st = await FS.promises.stat(paths[0]).catch(() => undefined);
-        if (!st) {
-            return;
-        }
-        const now =
-            paths.length === 1 ? ` now ${modeString(st.mode)} (${octalString(st.mode)}).` : "";
-        const result = await vscode.window.showInputBox({
+    /** Ask for a mode and apply it to the targets. */
+    async askAndChmod({ paths, recursive, hasFolder, description }: PermissionTargets) {
+        const st = await FS.promises.stat(paths[0]);
+        const single = paths.length === 1 && !recursive;
+        const now = single ? ` now ${modeString(st.mode)} (${octalString(st.mode)}).` : "";
+        const input = await vscode.window.showInputBox({
             prompt:
-                `Permissions of ${what}:${now} Enter octal (644) or symbolic (u+x,go-w).` +
-                (paths.length > 1 ? " Use X (a+X) to set x only on folders and executables." : ""),
-            value: paths.length === 1 ? octalString(st.mode) : "",
+                `Permissions of ${description}:${now} Enter octal (644) or symbolic (u+x,go-w).` +
+                (single ? "" : " Use X (a+X) to set x only on folders and executables."),
+            value: single ? octalString(st.mode) : "",
             validateInput: (value) => {
                 const parsed = parseChmod(value, st.mode, st.isDirectory());
-                return typeof parsed === "string" ? parsed : undefined;
+                if (typeof parsed === "string") {
+                    return parsed;
+                }
+                // Work out the mode from a folder that has `x`, to see if it would be lost.
+                const folderMode = parseChmod(value, 0o040755, true);
+                if (hasFolder && typeof folderMode === "number" && !(folderMode & 0o100)) {
+                    return {
+                        message:
+                            "This removes x from folders, so they can no longer be opened." +
+                            " Use u=rwX,go=rX to set x only on folders and executables.",
+                        severity: InputBoxValidationSeverity.Warning,
+                    };
+                }
+                return undefined;
             },
         });
-        if (result === undefined) {
+        if (input === undefined) {
             return;
         }
-        const failed = await vscode.window.withProgress(
+        const { changed, failed, unreadable } = await vscode.window.withProgress(
             { location: vscode.ProgressLocation.Window, title: `Changing permissions…` },
-            () => chmodAll(paths, result),
+            () => chmodAll(paths, input, recursive),
         );
-        if (failed.length > 0) {
+        if (failed.length > 0 || unreadable.length > 0) {
+            const problems: string[] = [];
+            if (failed.length > 0) {
+                problems.push(`${failed.length} could not be changed (first: ${failed[0]})`);
+            }
+            if (unreadable.length > 0) {
+                problems.push(
+                    `the contents of ${unreadable.length} folders could not be read` +
+                        ` (first: ${unreadable[0]})`,
+                );
+            }
             vscode.window.showErrorMessage(
-                `Failed to change permissions of ${failed.length} of ${paths.length} items` +
-                    ` (first: ${failed[0]})`,
+                `Changed permissions of ${changed} items, but ${problems.join(", and ")}`,
             );
-        } else if (paths.length > 1) {
-            vscode.window.showInformationMessage(`Changed permissions of ${paths.length} items`);
+        } else if (!single) {
+            vscode.window.showInformationMessage(`Changed permissions of ${changed} items`);
         }
     }
 
