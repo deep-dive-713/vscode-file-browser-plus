@@ -6,7 +6,7 @@ import { config, ConfigItem } from "./extension";
 import { keyHint, showKeys } from "./hint";
 import { iconOf } from "./icons";
 import { Path } from "./path";
-import { forgetRecent, recent } from "./recent";
+import { activeUri, forgetRecent, recent } from "./recent";
 
 /**
  * The folders and files of the `places` setting by their short names. Those that don't apply are
@@ -85,7 +85,7 @@ function recentItems(heading: string, paths: string[], type: vscode.FileType): P
  */
 export function choosePlace(listed?: Path, foldersOnly = false): Promise<Path | undefined> {
     const picker = vscode.window.createQuickPick<PlaceItem>();
-    const editor = vscode.window.activeTextEditor?.document.uri.fsPath;
+    const editor = activeUri()?.fsPath;
     const refresh = () => {
         const own = ownPlaces();
         const bookmarks = [...places()];

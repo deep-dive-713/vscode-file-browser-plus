@@ -34,7 +34,7 @@ import {
 import { lookUpOwner } from "./owners";
 import { addPlace, choosePlace, places, removeSelectedPlace } from "./places";
 import { Preview, previewWanted, togglePreview } from "./preview";
-import { trackRecent } from "./recent";
+import { activeUri, trackRecent } from "./recent";
 import { Saving, saveTo, savingOf } from "./save";
 import { listBelow } from "./search";
 import { Transfer, askName, duplicate, exists, runTransfer } from "./transfer";
@@ -1080,8 +1080,15 @@ class FileBrowser {
 
     openFile(uri: Uri, column: ViewColumn = ViewColumn.Active) {
         this.dispose(column === ViewColumn.Active)
-            .then(() => vscode.workspace.openTextDocument(uri))
-            .then((doc) => vscode.window.showTextDocument(doc, column))
+            .then(async () => {
+                if (uri.scheme === "untitled") {
+                    const document = await vscode.workspace.openTextDocument(uri);
+                    await vscode.window.showTextDocument(document, column);
+                } else {
+                    // Also opens what is not text, such as images and notebooks.
+                    await vscode.commands.executeCommand("vscode.open", uri, column);
+                }
+            })
             .then(undefined, (error) =>
                 vscode.window.showErrorMessage(
                     `Can't open "${uri.fsPath}": ${errorMessage(error)}`,
@@ -1776,13 +1783,13 @@ export function activate(context: vscode.ExtensionContext) {
             active.value.show();
             return;
         }
-        const document = vscode.window.activeTextEditor?.document;
+        const uri = activeUri();
         const workspaceFolder =
             vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
         let path = new Path(workspaceFolder?.uri || Uri.file(OS.homedir()));
         let file: Option<string> = None;
-        if (document && !document.isUntitled) {
-            path = new Path(document.uri);
+        if (uri && uri.scheme !== "untitled") {
+            path = new Path(uri);
             file = path.pop();
         }
         // The first time, before the list is shown, as the tab for it could close the list.
@@ -1794,11 +1801,10 @@ export function activate(context: vscode.ExtensionContext) {
     register("rename", () =>
         active
             .chainNone(() => {
-                const document = vscode.window.activeTextEditor?.document;
                 const workspaceFolder =
                     vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
                 const path = new Path(
-                    document?.uri || workspaceFolder?.uri || Uri.file(OS.homedir()),
+                    activeUri() || workspaceFolder?.uri || Uri.file(OS.homedir()),
                 );
                 active = Some(new FileBrowser(path, None));
                 setContext(true);

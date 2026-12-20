@@ -32,8 +32,17 @@ async function store(recent: Recent) {
     await state?.update(key, recent);
 }
 
+/** The file in the active editor. Images and notebooks are in no text editor of their own. */
+export function activeUri(): vscode.Uri | undefined {
+    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    if (input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputNotebook) {
+        return input.uri;
+    }
+    return vscode.window.activeTextEditor?.document.uri;
+}
+
 function rememberActive() {
-    const uri = vscode.window.activeTextEditor?.document.uri;
+    const uri = activeUri();
     if (paused || uri?.scheme !== "file" || maxItems() === 0) {
         return;
     }
@@ -59,6 +68,7 @@ export function trackRecent(context: vscode.ExtensionContext) {
     rememberActive();
     context.subscriptions.push(
         vscode.window.onDidChangeActiveTextEditor(rememberActive),
+        vscode.window.tabGroups.onDidChangeTabs(rememberActive),
         vscode.window.onDidChangeWindowState(({ focused }) => {
             if (focused) {
                 // Another window may have changed it.
