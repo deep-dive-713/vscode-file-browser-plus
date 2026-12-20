@@ -1531,6 +1531,11 @@ export function activate(context: vscode.ExtensionContext) {
     register("measureFont", () => measure(true));
 
     register("open", async () => {
+        if (active.isSome()) {
+            // Its key was pressed again. Without this, VS Code would run its own command for it.
+            active.value.show();
+            return;
+        }
         const document = vscode.window.activeTextEditor?.document;
         const workspaceFolder =
             vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];

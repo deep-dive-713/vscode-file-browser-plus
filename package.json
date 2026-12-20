@@ -132,7 +132,8 @@
         "commands": [
             {
                 "command": "file-browser-plus.open",
-                "title": "File Browser Plus: Open"
+                "title": "File Browser Plus: Open",
+                "icon": "$(folder-opened)"
             },
             {
                 "command": "file-browser-plus.rename",
@@ -181,7 +182,21 @@
                 "enablement": "inFileBrowserPlusBookmarks"
             }
         ],
+        "menus": {
+            "view/title": [
+                {
+                    "command": "file-browser-plus.open",
+                    "when": "view == workbench.explorer.fileView || view == workbench.explorer.emptyView",
+                    "group": "navigation@1"
+                }
+            ]
+        },
         "keybindings": [
+            {
+                "key": "ctrl+o",
+                "mac": "cmd+o",
+                "command": "file-browser-plus.open"
+            },
             {
                 "key": "right",
                 "command": "file-browser-plus.stepIn",
