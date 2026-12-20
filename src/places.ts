@@ -1,9 +1,12 @@
 import * as vscode from "vscode";
 import * as OS from "os";
+import * as OSPath from "path";
 import { Uri } from "vscode";
 import { config, ConfigItem } from "./extension";
 import { keyHint, showKeys } from "./hint";
+import { iconOf } from "./icons";
 import { Path } from "./path";
+import { forgetRecent, recent } from "./recent";
 
 /**
  * The folders and files of the `places` setting by their short names. Those that don't apply are
@@ -38,6 +41,17 @@ const removeButton: vscode.QuickInputButton = {
     tooltip: "Remove this bookmark (keeps the file or folder)",
 };
 
+const forgetButton: vscode.QuickInputButton = {
+    iconPath: new vscode.ThemeIcon("trash"),
+    tooltip: "Remove from this list (keeps the file or folder)",
+};
+
+interface PlaceItem extends vscode.QuickPickItem {
+    /** The name of a bookmark, or undefined for a recent file or folder and for a separator. */
+    name?: string;
+    path?: Path;
+}
+
 /** Removes the selected place while `choosePlace` is open. */
 let removeSelected: (() => void) | undefined;
 
@@ -48,47 +62,93 @@ export function removeSelectedPlace() {
 const setContext = (open: boolean) =>
     vscode.commands.executeCommand("setContext", "inFileBrowserPlusBookmarks", open);
 
-/** Let the user choose one of the places, or remove some. */
-export function choosePlace(): Promise<Path | undefined> {
-    const picker = vscode.window.createQuickPick<vscode.QuickPickItem & { name: string }>();
-    const known = new Map<string, Path>();
+/** Recent files or folders under a heading. */
+function recentItems(heading: string, paths: string[], type: vscode.FileType): PlaceItem[] {
+    const items = paths.map((fsPath) => {
+        const path = Path.fromFilePath(fsPath);
+        const { prefix, ...icon } = iconOf(path.uri, type);
+        return {
+            ...icon,
+            path,
+            label: prefix + (OSPath.basename(fsPath) || fsPath),
+            description: fsPath,
+            buttons: [forgetButton],
+        };
+    });
+    const separator = { label: heading, kind: vscode.QuickPickItemKind.Separator };
+    return items.length > 0 ? [separator, ...items] : [];
+}
+
+/**
+ * Let the user choose one of the places or a recent file or folder, or remove some. `listed` is
+ * the folder that the user is in already.
+ */
+export function choosePlace(listed?: Path, foldersOnly = false): Promise<Path | undefined> {
+    const picker = vscode.window.createQuickPick<PlaceItem>();
+    const editor = vscode.window.activeTextEditor?.document.uri.fsPath;
     const refresh = () => {
         const own = ownPlaces();
-        known.clear();
-        places().forEach((path, name) => known.set(name, path));
-        picker.items = [...known].map(([name, path]) => ({
-            name,
-            label: `$(bookmark) ${name}`,
-            description: path.fsPath,
-            // The others come from the defaults or from the settings of the workspace.
-            buttons: name in own ? [removeButton] : [],
-        }));
+        const bookmarks = [...places()];
+        // Nothing that is listed above or that the user is in already.
+        const skip = [...bookmarks.map(([, path]) => path), ...(listed ? [listed] : [])].map(
+            (path) => path.fsPath,
+        );
+        const { folders, files } = recent(editor ? [...skip, editor] : skip);
+        picker.items = [
+            ...bookmarks.map(([name, path]) => ({
+                name,
+                path,
+                label: `$(bookmark) ${name}`,
+                description: path.fsPath,
+                // The others come from the defaults or from the settings of the workspace.
+                buttons: name in own ? [removeButton] : [],
+            })),
+            ...recentItems("Recent folders", folders, vscode.FileType.Directory),
+            ...(foldersOnly ? [] : recentItems("Recent files", files, vscode.FileType.File)),
+        ];
     };
     refresh();
-    const text = "Choose a bookmark";
+    const text = "Choose a bookmark or a recent item";
     const keys = keyHint(
         "Enter: open",
-        "Delete: remove the bookmark",
-        "To add one: Ctrl+A on a file or folder",
+        "Delete: remove from this list",
+        "To add a bookmark: Ctrl+A on a file or folder",
     );
     picker.placeholder = showKeys(picker, keys) ? text : keys;
     picker.matchOnDescription = true;
-    picker.title = "Bookmarks";
+    picker.title = "Bookmarks and Recent";
     picker.buttons = [vscode.QuickInputButtons.Back];
     picker.onDidTriggerButton(() => picker.hide());
     return new Promise((resolve) => {
-        const remove = async (item: { name: string }) => {
-            if (!(item.name in ownPlaces())) {
+        const remove = async (item: PlaceItem) => {
+            const { name, path } = item;
+            const index = picker.items.indexOf(item);
+            const refreshHere = () => {
+                refresh();
+                // Select the next one, to remove several in a row.
+                const next =
+                    picker.items.slice(index).find((other) => other.path) ??
+                    picker.items.filter((other) => other.path).pop();
+                picker.activeItems = next ? [next] : [];
+            };
+            if (name === undefined) {
+                if (path) {
+                    await forgetRecent(path.fsPath);
+                    refreshHere();
+                }
+                return;
+            }
+            if (!(name in ownPlaces())) {
                 vscode.window.showInformationMessage(
-                    `"${item.name}" is not in your own settings, so it can't be removed here`,
+                    `"${name}" is not in your own settings, so it can't be removed here`,
                 );
                 return;
             }
             try {
-                await removePlace(item.name, refresh);
-                refresh();
+                await removePlace(name, refresh);
+                refreshHere();
             } catch (error) {
-                vscode.window.showErrorMessage(`Failed to remove "${item.name}": ${error}`);
+                vscode.window.showErrorMessage(`Failed to remove "${name}": ${error}`);
             }
         };
         picker.onDidTriggerItemButton(({ item }) => remove(item));
@@ -103,7 +163,7 @@ export function choosePlace(): Promise<Path | undefined> {
         picker.onDidAccept(() => {
             const [item] = picker.selectedItems;
             if (item) {
-                resolve(known.get(item.name));
+                resolve(item.path);
                 picker.hide();
             }
         });

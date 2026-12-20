@@ -8,6 +8,8 @@ export interface EntryDetails {
     uid?: number;
     gid?: number;
     size?: number;
+    /** When the contents were last changed, in milliseconds since 1970. */
+    modified?: number;
     isDirectory: boolean;
     isSymbolicLink: boolean;
     linkTarget?: string;
@@ -28,14 +30,16 @@ export async function readDetails(path: string): Promise<EntryDetails | undefine
             uid: st.uid,
             gid: st.gid,
             size: st.size,
+            modified: st.mtimeMs,
             isDirectory: st.isDirectory(),
             isSymbolicLink: st.isSymbolicLink(),
         };
         if (details.isSymbolicLink) {
             details.linkTarget = await FS.promises.readlink(path).catch(() => undefined);
-            // Show the size of the file the link points to, like `ls -lL`.
+            // Show the size and the time of what the link points to, like `ls -lL`.
             const target = await FS.promises.stat(path).catch(() => undefined);
             details.size = target && !target.isDirectory() ? target.size : undefined;
+            details.modified = target?.mtimeMs ?? st.mtimeMs;
             details.isDirectory = target ? target.isDirectory() : false;
         }
         return details;
@@ -118,6 +122,22 @@ export function sizeString(size: number): string {
         return `${size}B`;
     }
     return `${value < 10 ? value.toFixed(1) : Math.round(value)}${units[unit]}`;
+}
+
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const HALF_YEAR = (365.25 / 2) * 24 * 60 * 60 * 1000;
+
+/** The time as in `ls -l`: `Dec 21 10:30`, or `Dec 21 2025` if it is not in the last half year. */
+export function timeString(time: number, now = Date.now()): string {
+    const date = new Date(time);
+    const two = (value: number, fill: string) => String(value).padStart(2, fill);
+    // U+2007 is as wide as a digit.
+    const day = `${MONTHS[date.getMonth()]} ${two(date.getDate(), "\u2007")}`;
+    // A clock that is a little ahead, on a file server, is no reason to show the year.
+    const isRecent = time > now - HALF_YEAR && time < now + 60 * 60 * 1000;
+    return isRecent
+        ? `${day} ${two(date.getHours(), "0")}:${two(date.getMinutes(), "0")}`
+        : `${day} ${date.getFullYear()}`;
 }
 
 /**
@@ -255,6 +275,39 @@ export async function folderSize(
         );
     }
     return result;
+}
+
+export interface TreeCount {
+    folders: number;
+    files: number;
+    /** False if there may be more, because of the time limit or a folder that can't be read. */
+    complete: boolean;
+}
+
+/** Count what a recursive `chmodAll` would change: `root` and everything under it but links. */
+export async function countTree(root: string, timeLimitMs: number): Promise<TreeCount> {
+    const deadline = Date.now() + timeLimitMs;
+    const count: TreeCount = { folders: 0, files: 0, complete: true };
+    const stack = [root];
+    for (let dir = stack.pop(); dir !== undefined; dir = stack.pop()) {
+        count.folders++;
+        if (Date.now() > deadline) {
+            count.complete = false;
+            break;
+        }
+        try {
+            for (const entry of await FS.promises.readdir(dir, { withFileTypes: true })) {
+                if (entry.isDirectory()) {
+                    stack.push(OSPath.join(dir, entry.name));
+                } else if (entry.isFile()) {
+                    count.files++;
+                }
+            }
+        } catch {
+            count.complete = false;
+        }
+    }
+    return count;
 }
 
 export interface ChmodResult {

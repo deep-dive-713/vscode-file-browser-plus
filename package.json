@@ -116,6 +116,38 @@
                     "type": "boolean",
                     "default": true
                 },
+                "file-browser-plus.showModified": {
+                    "markdownDescription": "Show when each entry was last changed (like `ls -l`).",
+                    "type": "boolean",
+                    "default": true
+                },
+                "file-browser-plus.sortBy": {
+                    "markdownDescription": "How to sort at first. `Ctrl+S` in the list changes it until the window is closed.",
+                    "type": "string",
+                    "enum": [
+                        "name",
+                        "modified",
+                        "size"
+                    ],
+                    "enumDescriptions": [
+                        "By name, folders first",
+                        "Newest first, files and folders mixed",
+                        "Largest first, folders last"
+                    ],
+                    "default": "name"
+                },
+                "file-browser-plus.previewFiles": {
+                    "markdownDescription": "Show the selected file in the editor while the list is open. `Ctrl+P` in the list turns it on or off until the window is closed.",
+                    "type": "boolean",
+                    "default": false
+                },
+                "file-browser-plus.recentMaxItems": {
+                    "markdownDescription": "How many recent folders, and how many recent files, to list below the bookmarks. `0` means none, and stops remembering them.",
+                    "type": "number",
+                    "default": 10,
+                    "minimum": 0,
+                    "maximum": 50
+                },
                 "file-browser-plus.showLinkTarget": {
                     "markdownDescription": "Show where each symbolic link points to.",
                     "type": "boolean",
@@ -169,7 +201,22 @@
             },
             {
                 "command": "file-browser-plus.goToPlace",
-                "title": "File Browser Plus: Open Bookmark"
+                "title": "File Browser Plus: Open Bookmark or Recent File"
+            },
+            {
+                "command": "file-browser-plus.saveNewFile",
+                "title": "File Browser Plus: Save New File…",
+                "icon": "$(save-as)"
+            },
+            {
+                "command": "file-browser-plus.changeSort",
+                "title": "File Browser Plus: Change Sort Order",
+                "enablement": "inFileBrowserPlus"
+            },
+            {
+                "command": "file-browser-plus.togglePreview",
+                "title": "File Browser Plus: Turn Preview On or Off",
+                "enablement": "inFileBrowserPlus"
             },
             {
                 "command": "file-browser-plus.showKeys",
@@ -183,6 +230,13 @@
             }
         ],
         "menus": {
+            "editor/title": [
+                {
+                    "command": "file-browser-plus.saveNewFile",
+                    "when": "resourceScheme == untitled && !notebookType",
+                    "group": "navigation@1"
+                }
+            ],
             "view/title": [
                 {
                     "command": "file-browser-plus.open",
@@ -230,6 +284,22 @@
             {
                 "key": "ctrl+b",
                 "command": "file-browser-plus.goToPlace",
+                "when": "inFileBrowserPlus"
+            },
+            {
+                "key": "ctrl+shift+s",
+                "mac": "cmd+shift+s",
+                "command": "file-browser-plus.saveNewFile",
+                "when": "editorTextFocus && resourceScheme == untitled && !notebookType"
+            },
+            {
+                "key": "ctrl+s",
+                "command": "file-browser-plus.changeSort",
+                "when": "inFileBrowserPlus"
+            },
+            {
+                "key": "ctrl+p",
+                "command": "file-browser-plus.togglePreview",
                 "when": "inFileBrowserPlus"
             },
             {

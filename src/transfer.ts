@@ -57,18 +57,40 @@ export async function runTransfer(transfer: Transfer, folder: Uri): Promise<stri
         }
     }
 
+    return (await performWithProgress(transfer, target, replace)) ? name : undefined;
+}
+
+/** Copy the item under a new name in its own folder. Returns the name as `runTransfer` does. */
+export async function duplicate(item: Omit<Transfer, "move">): Promise<string | undefined> {
+    const folder = Uri.joinPath(item.source, "..");
+    const name = await askName(folder, item.name, item.isDirectory);
+    if (name === undefined) {
+        return undefined;
+    }
+    const target = Uri.joinPath(folder, name);
+    return (await performWithProgress({ ...item, move: false }, target, false)) ? name : undefined;
+}
+
+/** Returns false, after a message, when it failed. */
+async function performWithProgress(
+    { source, name, move }: Transfer,
+    target: Uri,
+    replace: boolean,
+): Promise<boolean> {
     try {
         await vscode.window.withProgress(
             {
                 location: vscode.ProgressLocation.Notification,
-                title: `${move ? "Moving" : "Copying"} "${transfer.name}"…`,
+                title: `${move ? "Moving" : "Copying"} "${name}"…`,
             },
             () => perform(source, target, move, replace),
         );
-        return name;
+        return true;
     } catch (error) {
-        vscode.window.showErrorMessage(`Failed to ${verb} "${transfer.name}": ${reason(error)}`);
-        return undefined;
+        vscode.window.showErrorMessage(
+            `Failed to ${move ? "move" : "copy"} "${name}": ${reason(error)}`,
+        );
+        return false;
     }
 }
 
@@ -176,15 +198,22 @@ async function copyTree(source: string, target: string, exact: boolean) {
     await FS.promises.chmod(target, st.mode & (exact ? 0o7777 : 0o777));
 }
 
-async function askName(folder: Uri, name: string, isFolder: boolean): Promise<string | undefined> {
+/** Ask for a name that is not taken in `folder`, suggesting one that is like `name`. */
+export async function askName(
+    folder: Uri,
+    name: string,
+    isFolder: boolean,
+    /** Suggest `name` itself if it is free. */
+    sameName = false,
+): Promise<string | undefined> {
     const extension = isFolder ? "" : OSPath.extname(name);
     const stem = name.slice(0, name.length - extension.length);
-    let suggestion = `${stem}_copy${extension}`;
+    let suggestion = sameName ? name : `${stem}_copy${extension}`;
     for (let i = 2; await exists(Uri.joinPath(folder, suggestion)); i++) {
-        suggestion = `${stem}_copy${i}${extension}`;
+        suggestion = `${stem}${sameName ? "_" : "_copy"}${i}${extension}`;
     }
     const result = await vscode.window.showInputBox({
-        prompt: `New name in ${folder.fsPath}`,
+        prompt: `${sameName ? "File name" : "New name"} in ${folder.fsPath}`,
         value: suggestion,
         valueSelection: [0, suggestion.length - extension.length],
         validateInput: async (value) => {
@@ -203,7 +232,7 @@ function reason(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-async function exists(uri: Uri): Promise<boolean> {
+export async function exists(uri: Uri): Promise<boolean> {
     if (uri.scheme === "file") {
         // `lstat` also finds a link that points nowhere.
         return FS.promises.lstat(uri.fsPath).then(

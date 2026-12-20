@@ -18,23 +18,32 @@ import { Path, endsWithPathSeparator, isPartOfNetworkPath } from "./path";
 import { Rules } from "./filter";
 import {
     FileItem,
+    NO_DESCRIPTION,
     bestMatch,
     detailsWanted,
     fileRecordCompare,
     itemActionsButton,
+    itemIsDir,
+    nextSortOrder,
     openToSideButton,
     ownersWanted,
+    sortItems,
+    sortOrder,
     updateDescriptions,
 } from "./fileitem";
 import { lookUpOwner } from "./owners";
 import { addPlace, choosePlace, places, removeSelectedPlace } from "./places";
+import { Preview, previewWanted, togglePreview } from "./preview";
+import { trackRecent } from "./recent";
+import { Saving, saveTo, savingOf } from "./save";
 import { listBelow } from "./search";
-import { Transfer, runTransfer } from "./transfer";
+import { Transfer, askName, duplicate, exists, runTransfer } from "./transfer";
 import { action, Action } from "./action";
 import {
     EntryDetails,
     canUseNodeFs,
     chmodAll,
+    countTree,
     folderSize,
     isWindows,
     modeString,
@@ -53,6 +62,10 @@ export enum ConfigItem {
     ShowPermissions = "showPermissions",
     ShowOwner = "showOwner",
     ShowSize = "showSize",
+    ShowModified = "showModified",
+    SortBy = "sortBy",
+    PreviewFiles = "previewFiles",
+    RecentMaxItems = "recentMaxItems",
     ShowLinkTarget = "showLinkTarget",
     FolderSizeTimeLimit = "folderSizeTimeLimit",
     Places = "places",
@@ -131,6 +144,7 @@ class FileBrowser {
     suggested?: FileItem;
     /** The item to copy or move once its new folder is chosen. */
     transfer?: Transfer;
+    private preview = new Preview();
     /** Computed folder sizes for this session, keyed by the folder's file system path. */
     folderSizes = new Map<string, string>();
     /** Increased for every folder size calculation, so an older one can tell it is stale. */
@@ -154,9 +168,17 @@ class FileBrowser {
         iconPath: new ThemeIcon("list-tree"),
         tooltip: "Search subfolders too: on/off (Ctrl+F)",
     };
+    sortButton: QuickInputButton = {
+        iconPath: new ThemeIcon("sort-precedence"),
+        tooltip: "Sort by name, newest or largest (Ctrl+S)",
+    };
+    previewButton: QuickInputButton = {
+        iconPath: new ThemeIcon("eye"),
+        tooltip: "Preview the selected file: on/off (Ctrl+P)",
+    };
     placesButton: QuickInputButton = {
         iconPath: new ThemeIcon("bookmark"),
-        tooltip: "Open or remove a bookmark (Ctrl+B)",
+        tooltip: "Bookmarks and recent files (Ctrl+B)",
     };
     stepOutButton: QuickInputButton = {
         iconPath: new ThemeIcon("arrow-left"),
@@ -167,7 +189,12 @@ class FileBrowser {
         tooltip: "Go into the folder (→)",
     };
 
-    constructor(path: Path, file: Option<string>) {
+    /** With `saving`, the user chooses where to save that new file. */
+    constructor(
+        path: Path,
+        file: Option<string>,
+        readonly saving?: Saving,
+    ) {
         this.path = path;
         this.file = file;
         this.pathHistory = { [this.path.id]: this.file };
@@ -177,6 +204,8 @@ class FileBrowser {
             this.actionsButton,
             this.newFolderButton,
             this.searchButton,
+            this.sortButton,
+            this.previewButton,
             this.placesButton,
             this.stepOutButton,
             this.stepInButton,
@@ -195,6 +224,7 @@ class FileBrowser {
         });
         this.current.onDidAccept(this.onDidAccept.bind(this));
         this.current.onDidChangeValue(this.onDidChangeValue.bind(this));
+        this.current.onDidChangeActive(() => this.previewActive());
         this.current.onDidTriggerButton(this.onDidTriggerButton.bind(this));
         this.current.onDidTriggerItemButton(this.onDidTriggerItemButton.bind(this));
         this.update().then(() => {
@@ -203,11 +233,14 @@ class FileBrowser {
         });
     }
 
-    dispose() {
+    /** Resolves when the editor is as before a preview, unless `keepPreview` is true. */
+    dispose(keepPreview = false): Promise<void> {
+        const restored = this.preview.end(!keepPreview);
         this.disposed = true;
         setContext(false);
         this.current.dispose();
         active = None;
+        return restored;
     }
 
     hide() {
@@ -234,6 +267,19 @@ class FileBrowser {
         this.current.activeItems = selected;
     }
 
+    /** What the user chooses a folder for, if anything. */
+    private get choosing(): { verb: string; name: string } | undefined {
+        if (this.saving) {
+            return { verb: "Save", name: this.saving.name };
+        }
+        return (
+            this.transfer && {
+                verb: this.transfer.move ? "Move" : "Copy",
+                name: this.transfer.name,
+            }
+        );
+    }
+
     /** The folder whose contents are listed (the parent of the selected item while in actions). */
     folderPath(): Path {
         if (!this.inActions) {
@@ -249,19 +295,28 @@ class FileBrowser {
         if (this.inActions) {
             return keyHint("Enter: run", "←: back to the list");
         }
-        if (this.transfer) {
-            const here = `${this.transfer.move ? "Move" : "Copy"} … here`;
-            return `Go to a folder with ←/→, then choose "${here}"`;
+        if (this.saving) {
+            return "Go to a folder with ←/→ or Ctrl+B, then type a file name and press Enter";
         }
-        const keys = "Ctrl+H: show keys";
-        return this.searching ? keyHint("Searching subfolders", keys) : keys;
+        if (this.choosing) {
+            return `Go to a folder with ←/→ or Ctrl+B, then choose "${this.choosing.verb} … here"`;
+        }
+        const order = canUseNodeFs(this.path.uri) && !this.searching ? sortOrder() : "name";
+        const states = [
+            this.searching ? "Searching subfolders" : "",
+            { name: "", modified: "Newest first", size: "Largest first" }[order],
+            previewWanted() ? "Preview on" : "",
+        ];
+        return keyHint(...states.filter((state) => state), "Ctrl+H: show keys");
     }
 
     /** Show the hint below the input, or inside it in versions of VS Code that can't. */
     private showHint() {
         const shown = showKeys(this.current, this.hint());
         if (this.ready) {
-            const text = "Type a file name here to search or open a new file";
+            const text = this.saving
+                ? "Type a file name to save in this folder"
+                : "Type a file name here to search or open a new file";
             this.current.placeholder = shown ? text : `${this.hint()} · ${text}`;
         }
     }
@@ -270,9 +325,18 @@ class FileBrowser {
     private keys(): Key[] {
         const up = { key: "←", does: "Up to the parent folder", run: () => this.stepOut() };
         const into = { key: "→", does: "Into the folder", run: () => this.stepIn() };
-        const bookmarks = { key: "Ctrl+B", does: "Bookmarks", run: () => this.showPlaces() };
-        if (this.transfer) {
-            return [bookmarks, up, into];
+        const bookmarks = {
+            key: "Ctrl+B",
+            does: "Bookmarks and recent files",
+            run: () => this.showPlaces(),
+        };
+        const sort = {
+            key: "Ctrl+S",
+            does: "Sort by name, newest or largest",
+            run: () => this.changeSort(),
+        };
+        if (this.choosing) {
+            return [sort, bookmarks, up, into];
         }
         return [
             {
@@ -284,6 +348,12 @@ class FileBrowser {
                 key: "Ctrl+A",
                 does: "Actions (copy, rename, delete…)",
                 run: () => this.actions(),
+            },
+            ...(this.searching ? [] : [sort]),
+            {
+                key: "Ctrl+P",
+                does: previewWanted() ? "Stop previewing files" : "Preview the selected file",
+                run: () => this.togglePreview(),
             },
             bookmarks,
             up,
@@ -306,10 +376,14 @@ class FileBrowser {
 
     private title(): string {
         const path = this.path.fsPath;
-        if (this.transfer && !this.inActions) {
-            return `${this.transfer.move ? "Move" : "Copy"} "${this.transfer.name}" to: ${path}`;
+        if (this.inActions) {
+            return path;
         }
-        return this.searching ? `${path} and subfolders` : path;
+        if (this.searching) {
+            return `${path} and subfolders`;
+        }
+        const choosing = this.choosing;
+        return choosing ? `${choosing.verb} "${choosing.name}" to: ${path}` : path;
     }
 
     /** List the current path. The typed text is cleared, unless `keepValue` is true. */
@@ -358,6 +432,7 @@ class FileBrowser {
         if (this.current.value !== "" && !this.clearingValue) {
             this.onDidChangeValue(this.current.value);
         }
+        this.previewActive();
     }
 
     /** List `path`, or its actions, unless `isStale()` becomes true before it is loaded. */
@@ -375,6 +450,7 @@ class FileBrowser {
                 action("$(split-horizontal) Open this file to the side", Action.OpenFileBeside),
                 action("$(bookmark) Bookmark this file", Action.AddPlace),
                 action("$(files) Copy this file to…", Action.CopyTo),
+                action("$(copy) Duplicate this file", Action.Duplicate),
                 action("$(arrow-swap) Move this file to…", Action.MoveTo),
                 action("$(edit) Rename this file", Action.RenameFile),
                 action("$(trash) Delete this file", Action.DeleteFile),
@@ -385,7 +461,8 @@ class FileBrowser {
                 );
             }
             this.items.push(
-                action("$(copy) Copy the path of this file", Action.CopyPath),
+                action("$(clippy) Copy the path of this file", Action.CopyPath),
+                ...this.revealAction(path),
                 action("$(terminal) Open a terminal in this folder", Action.OpenTerminal),
                 action("$(new-file) New file in this folder", Action.NewFile),
                 action("$(new-folder) New folder in this folder", Action.NewFolderHere),
@@ -412,6 +489,7 @@ class FileBrowser {
                       ]),
                 action("$(bookmark) Bookmark this folder", Action.AddPlace),
                 action("$(files) Copy this folder to…", Action.CopyTo),
+                action("$(copy) Duplicate this folder", Action.Duplicate),
                 action("$(arrow-swap) Move this folder to…", Action.MoveTo),
                 action("$(edit) Rename this folder", Action.RenameFile),
                 action("$(trash) Delete this folder", Action.DeleteFile),
@@ -425,7 +503,8 @@ class FileBrowser {
                 );
             }
             this.items.push(
-                action("$(copy) Copy the path of this folder", Action.CopyPath),
+                action("$(clippy) Copy the path of this folder", Action.CopyPath),
+                ...this.revealAction(path),
                 action("$(terminal) Open a terminal in this folder", Action.OpenTerminal),
                 action("$(new-file) New file in the parent folder", Action.NewFile),
                 action("$(new-folder) New folder in the parent folder", Action.NewFolderHere),
@@ -443,11 +522,30 @@ class FileBrowser {
         }
     }
 
+    /** Not over SSH, where the file manager would open on the other computer, if at all. */
+    private revealAction(path: Path): FileItem[] {
+        const remote = vscode.env.remoteName;
+        if (
+            !canUseNodeFs(path.uri) ||
+            vscode.env.uiKind !== vscode.UIKind.Desktop ||
+            (remote !== undefined && remote !== "wsl")
+        ) {
+            return [];
+        }
+        const name =
+            isWindows || remote === "wsl"
+                ? "Windows File Explorer"
+                : process.platform === "darwin"
+                  ? "Finder"
+                  : "the file manager";
+        return [action(`$(folder-library) Show in ${name}`, Action.RevealInOS)];
+    }
+
     private async loadFolder(path: Path, isStale: () => boolean) {
         const records = await vscode.workspace.fs.readDirectory(path.uri);
         records.sort(fileRecordCompare);
         let items = records.map((entry) => {
-            const item = new FileItem(entry);
+            const item = new FileItem(entry, path.uri);
             item.extraDescription = this.folderSizes.get(OSPath.join(path.fsPath, item.name));
             return item;
         });
@@ -458,15 +556,17 @@ class FileBrowser {
             // them in later.
             const loading = this.loadDetails(path, items, isStale);
             await Promise.race([loading, new Promise((resolve) => setTimeout(resolve, 150))]);
+            sortItems(items);
             updateDescriptions(items);
         }
         if (isStale()) {
             return;
         }
-        if (this.transfer) {
-            const { move, name } = this.transfer;
+        if (this.choosing) {
+            const { verb, name } = this.choosing;
+            const run = this.saving ? Action.SaveHere : Action.TransferHere;
             items.unshift(
-                action(`$(check) ${move ? "Move" : "Copy"} "${name}" here`, Action.TransferHere),
+                action(`$(check) ${verb} "${name}" here`, run),
                 action("$(close) Cancel", Action.CancelTransfer),
             );
         }
@@ -508,10 +608,10 @@ class FileBrowser {
         };
         const found: FileItem[] = [];
         const onEntries = (entries: [string, FileType][]) => {
-            for (const item of filter(entries.map((entry) => new FileItem(entry)))) {
+            for (const item of filter(entries.map((entry) => new FileItem(entry, path.uri)))) {
                 // List only what matches the typed text.
                 item.alwaysShow = false;
-                item.description = item.ignoredLabel;
+                item.description = item.ignoredLabel ?? NO_DESCRIPTION;
                 found.push(item);
             }
         };
@@ -568,6 +668,50 @@ class FileBrowser {
         await this.update(true);
     }
 
+    /** Sort by the next order and select the first item, keeping the typed text. */
+    async changeSort() {
+        if (this.inActions || this.updating || this.searching) {
+            return;
+        }
+        if (!canUseNodeFs(this.path.uri)) {
+            vscode.window.showInformationMessage("Only files on a disk can be sorted");
+            return;
+        }
+        nextSortOrder();
+        this.file = None;
+        await this.update(true);
+        if (this.current.value === "" && !this.updating) {
+            this.current.activeItems = this.items.slice(0, 1);
+        }
+    }
+
+    async togglePreview() {
+        if (this.inActions || this.choosing) {
+            return;
+        }
+        togglePreview();
+        this.showHint();
+        if (previewWanted()) {
+            this.previewActive();
+        } else {
+            await this.preview.end(true, true);
+        }
+    }
+
+    /** Show the selected file behind the list, if the user wants that. */
+    private previewActive() {
+        const item = this.current.activeItems[0];
+        if (
+            item &&
+            item.action === undefined &&
+            !itemIsDir(item) &&
+            !(this.disposed || this.inActions || this.updating || this.choosing) &&
+            previewWanted()
+        ) {
+            this.preview.show(this.path.append(item.name).uri);
+        }
+    }
+
     /** Read the details of `items`, and show them as they arrive once the items are listed. */
     private async loadDetails(path: Path, items: FileItem[], isStale: () => boolean) {
         const byName = new Map(items.map((item) => [item.name, item]));
@@ -576,6 +720,7 @@ class FileBrowser {
         const refresh = () => {
             if (changed && this.items === items) {
                 changed = false;
+                sortItems(items);
                 updateDescriptions(items);
                 this.refreshList();
             }
@@ -662,6 +807,7 @@ class FileBrowser {
                 value === ""
                     ? undefined
                     : (this.items.find((item) => item.name === value) ??
+                      shown.find((item) => item.action === Action.SaveHere && item.name) ??
                       bestMatch(this.items, value) ??
                       shown.find((item) => item.action === Action.GoToPlace) ??
                       shown.find((item) => item.action === Action.NewFile));
@@ -723,9 +869,9 @@ class FileBrowser {
         const newItem = {
             label: `$(new-file) ${value}`,
             name: value,
-            description: "Open as new file",
+            description: this.saving ? "Save here under this name" : "Open as new file",
             alwaysShow: true,
-            action: Action.NewFile,
+            action: this.saving ? Action.SaveHere : Action.NewFile,
         };
         const placeItems = [...places()]
             .filter(([name]) => name.startsWith(value))
@@ -774,6 +920,10 @@ class FileBrowser {
             this.newFolder();
         } else if (button === this.searchButton) {
             this.toggleSearch();
+        } else if (button === this.sortButton) {
+            this.changeSort();
+        } else if (button === this.previewButton) {
+            this.togglePreview();
         } else if (button === this.placesButton) {
             this.showPlaces();
         }
@@ -783,7 +933,7 @@ class FileBrowser {
         if (event.button === openToSideButton && !this.updating) {
             this.openFile(this.path.append(event.item.name).uri, ViewColumn.Beside);
         } else if (event.button === itemActionsButton && !this.updating) {
-            if (this.transfer) {
+            if (this.choosing) {
                 this.askForFolder();
                 return;
             }
@@ -816,7 +966,7 @@ class FileBrowser {
             } else if (item.fileType !== undefined) {
                 if ((item.fileType & FileType.Directory) === FileType.Directory) {
                     await this.stepIntoFolder(this.path.append(item.name));
-                } else if (this.transfer) {
+                } else if (this.choosing) {
                     this.askForFolder();
                 } else if ((item.fileType & FileType.File) === FileType.File) {
                     this.path.push(item.name);
@@ -843,7 +993,7 @@ class FileBrowser {
     }
 
     async actions() {
-        if (this.inActions || this.updating || this.transfer) {
+        if (this.inActions || this.updating || this.choosing) {
             return;
         }
         this.searching = false;
@@ -920,7 +1070,7 @@ class FileBrowser {
                 (item.fileType & FileType.Directory) === FileType.Directory
             ) {
                 this.stepIn();
-            } else if (this.transfer) {
+            } else if (this.choosing) {
                 this.askForFolder();
             } else {
                 this.openFile(this.path.append(item.name).uri);
@@ -929,9 +1079,8 @@ class FileBrowser {
     }
 
     openFile(uri: Uri, column: ViewColumn = ViewColumn.Active) {
-        this.dispose();
-        vscode.workspace
-            .openTextDocument(uri)
+        this.dispose(column === ViewColumn.Active)
+            .then(() => vscode.workspace.openTextDocument(uri))
             .then((doc) => vscode.window.showTextDocument(doc, column))
             .then(undefined, (error) =>
                 vscode.window.showErrorMessage(
@@ -1159,6 +1308,9 @@ class FileBrowser {
         if (input === undefined) {
             return;
         }
+        if (recursive && !(await this.confirmChmod(paths[0], input.trim()))) {
+            return;
+        }
         const { changed, failed, unreadable } = await vscode.window.withProgress(
             { location: vscode.ProgressLocation.Window, title: `Changing permissions…` },
             () => chmodAll(paths, input, recursive),
@@ -1180,6 +1332,23 @@ class FileBrowser {
         } else if (!single) {
             vscode.window.showInformationMessage(`Changed permissions of ${changed} items`);
         }
+    }
+
+    /** Tell how many items a `chmod -R` would change, and ask whether to do it. */
+    private async confirmChmod(folder: string, mode: string): Promise<boolean> {
+        const { folders, files, complete } = await vscode.window.withProgress(
+            { location: vscode.ProgressLocation.Window, title: "Counting files…" },
+            () => countTree(folder, 5000),
+        );
+        const text = (count: number, what: string) =>
+            `${count.toLocaleString("en-US")} ${what}${count === 1 ? "" : "s"}`;
+        const total = `${complete ? "" : "at least "}${text(folders + files, "item")}`;
+        const change = `$(key) Change the permissions of ${total}`;
+        const choice = await vscode.window.showQuickPick(["$(close) Cancel", change], {
+            title: `chmod -R ${mode} "${OSPath.basename(folder)}"`,
+            placeHolder: `${text(folders, "folder")} and ${text(files, "file")}. This can't be undone.`,
+        });
+        return choice === change;
     }
 
     /**
@@ -1269,8 +1438,38 @@ class FileBrowser {
 
     private askForFolder() {
         vscode.window.showInformationMessage(
-            `Go to a folder and choose "${this.transfer?.move ? "Move" : "Copy"} … here"`,
+            this.saving
+                ? "That file exists already. Type another name, or go to another folder."
+                : `Go to a folder and choose "${this.choosing?.verb} … here"`,
         );
+    }
+
+    /** Save the new file in the listed folder, asking for its name if none was typed. */
+    private async save({ document, name }: Saving, typed: string) {
+        let target = typed && this.typedPath(typed).uri;
+        if (!target) {
+            this.keepAlive = true;
+            this.hide();
+            const chosen = await askName(this.path.uri, name, false, true);
+            this.show();
+            this.keepAlive = false;
+            if (chosen === undefined) {
+                await this.update();
+                return;
+            }
+            target = this.path.append(chosen).uri;
+        } else if (await exists(target)) {
+            this.askForFolder();
+            return;
+        }
+        await this.dispose();
+        try {
+            await saveTo(document, target);
+        } catch (error) {
+            vscode.window.showErrorMessage(
+                `Failed to save "${target.fsPath}": ${errorMessage(error)}`,
+            );
+        }
     }
 
     /** Remember the selected item, and list its folder to choose where it goes. */
@@ -1285,6 +1484,28 @@ class FileBrowser {
         this.inActions = false;
         this.file = None;
         await this.update();
+    }
+
+    private async duplicate() {
+        const source = this.path.uri;
+        const stat = (await this.path.stat()).unwrap();
+        const name = this.path.pop().getOrElse(() => {
+            throw new Error("Can't duplicate an empty file name!");
+        });
+        const isDirectory = !!stat && (stat.type & FileType.Directory) === FileType.Directory;
+        this.keepAlive = true;
+        this.hide();
+        this.file = Some((await duplicate({ source, name, isDirectory })) ?? name);
+        this.inActions = false;
+        this.show();
+        this.keepAlive = false;
+        await this.update();
+    }
+
+    private async revealInOS() {
+        const uri = this.path.uri;
+        await this.dispose();
+        await vscode.commands.executeCommand("revealFileInOS", uri);
     }
 
     private async finishTransfer(transfer: Transfer) {
@@ -1308,7 +1529,7 @@ class FileBrowser {
         } else if ((stat.type & FileType.Directory) === FileType.Directory) {
             this.inActions = false;
             await this.stepIntoFolder(path);
-        } else if (this.transfer) {
+        } else if (this.choosing) {
             this.askForFolder();
         } else {
             this.openFile(path.uri);
@@ -1319,7 +1540,7 @@ class FileBrowser {
         const selected = this.current.activeItems;
         this.keepAlive = true;
         this.hide();
-        const path = await choosePlace();
+        const path = await choosePlace(this.folderPath(), this.choosing !== undefined);
         this.showAgain(selected);
         if (path) {
             await this.goTo(path);
@@ -1464,6 +1685,20 @@ class FileBrowser {
                 await this.startTransfer(item.action === Action.MoveTo);
                 break;
             }
+            case Action.Duplicate: {
+                await this.duplicate();
+                break;
+            }
+            case Action.RevealInOS: {
+                await this.revealInOS();
+                break;
+            }
+            case Action.SaveHere: {
+                if (this.saving) {
+                    await this.save(this.saving, item.name);
+                }
+                break;
+            }
             case Action.TransferHere: {
                 if (this.transfer) {
                     await this.finishTransfer(this.transfer);
@@ -1471,6 +1706,10 @@ class FileBrowser {
                 break;
             }
             case Action.CancelTransfer: {
+                if (this.saving) {
+                    this.dispose();
+                    break;
+                }
                 this.transfer = undefined;
                 await this.update();
                 break;
@@ -1503,6 +1742,7 @@ class FileBrowser {
 
 export function activate(context: vscode.ExtensionContext) {
     setContext(false);
+    trackRecent(context);
 
     const register = (name: string, callback: () => unknown) =>
         context.subscriptions.push(
@@ -1573,6 +1813,24 @@ export function activate(context: vscode.ExtensionContext) {
     register("tabPrev", () => active.ifSome((active) => active.tabCompletion(false)));
     register("openToSide", () => active.ifSome((active) => active.openActiveToSide()));
     register("searchSubfolders", () => active.ifSome((active) => active.toggleSearch()));
+    register("changeSort", () => active.ifSome((active) => active.changeSort()));
+    register("togglePreview", () => active.ifSome((active) => active.togglePreview()));
+    register("saveNewFile", async () => {
+        const document = vscode.window.activeTextEditor?.document;
+        if (!document?.isUntitled) {
+            vscode.window.showInformationMessage("This is for new files that were never saved");
+            return;
+        }
+        // A new file can have a path already, as those opened from the list.
+        const folder = OSPath.isAbsolute(document.uri.fsPath)
+            ? Path.fromFilePath(OSPath.dirname(document.uri.fsPath))
+            : new Path(vscode.workspace.workspaceFolders?.[0].uri ?? Uri.file(OS.homedir()));
+        if (await measure()) {
+            active.ifSome((active) => active.dispose());
+            active = Some(new FileBrowser(folder, None, savingOf(document)));
+            setContext(true);
+        }
+    });
     register("goToPlace", async () => {
         if (active.isSome()) {
             await active.value.showPlaces();

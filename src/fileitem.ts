@@ -1,9 +1,10 @@
-import { QuickPickItem, QuickInputButton, FileType, ThemeIcon } from "vscode";
+import { QuickPickItem, QuickInputButton, FileType, ThemeIcon, Uri } from "vscode";
 import { Action } from "./action";
 import { alignColumns } from "./columns";
 import { config, ConfigItem } from "./extension";
+import { iconOf } from "./icons";
 import { ownerName } from "./owners";
-import { EntryDetails, isWindows, modeString, sizeString } from "./stat";
+import { EntryDetails, isWindows, modeString, sizeString, timeString } from "./stat";
 
 export const openToSideButton: QuickInputButton = {
     iconPath: new ThemeIcon("split-horizontal"),
@@ -22,6 +23,8 @@ export class FileItem implements QuickPickItem {
     alwaysShow: boolean;
     detail?: string;
     description?: string;
+    iconPath?: ThemeIcon;
+    resourceUri?: Uri;
     fileType?: FileType;
     action?: Action;
     buttons?: QuickInputButton[];
@@ -31,29 +34,19 @@ export class FileItem implements QuickPickItem {
     /** Shown after the other details, e.g. a computed folder size. */
     extraDescription?: string;
 
-    constructor(record: [string, FileType]) {
+    /** The name is relative to `folder`. */
+    constructor(record: [string, FileType], folder: Uri) {
         const [name, fileType] = record;
         this.name = name;
         this.fileType = fileType;
         this.alwaysShow = config(ConfigItem.HideDotfiles) ? !name.startsWith(".") : true;
-        switch (this.fileType) {
-            case FileType.Directory:
-                this.label = `$(folder) ${name}`;
-                this.buttons = [itemActionsButton];
-                break;
-            case FileType.Directory | FileType.SymbolicLink:
-                this.label = `$(file-symlink-directory) ${name}`;
-                this.buttons = [itemActionsButton];
-                break;
-            case FileType.File | FileType.SymbolicLink:
-                this.label = `$(file-symlink-file) ${name}`;
-                this.buttons = [openToSideButton, itemActionsButton];
-                break;
-            default:
-                this.label = `$(file) ${name}`;
-                this.buttons = [openToSideButton, itemActionsButton];
-                break;
-        }
+        const { prefix, iconPath, resourceUri } = iconOf(Uri.joinPath(folder, name), fileType);
+        this.label = prefix + name;
+        this.iconPath = iconPath;
+        this.resourceUri = resourceUri;
+        this.buttons = itemIsDir(this)
+            ? [itemActionsButton]
+            : [openToSideButton, itemActionsButton];
     }
 }
 
@@ -75,18 +68,22 @@ function cells(item: FileItem): string[] {
         config(ConfigItem.ShowSize) && d && !d.isDirectory && d.size !== undefined
             ? sizeString(d.size)
             : "",
+        config(ConfigItem.ShowModified) && d?.modified !== undefined ? timeString(d.modified) : "",
         notes.filter((note) => note).join("  "),
     ];
 }
 
 const SIZE_COLUMN = 3;
 
+/** Without a description, VS Code shows the whole path of an item that has a `resourceUri`. */
+export const NO_DESCRIPTION = " ";
+
 /** Build the `description` of all items of a folder, with the details in columns. */
 export function updateDescriptions(items: FileItem[]) {
     const files = items.filter((item) => item.action === undefined);
     const rows = files.map((item) => ({ name: item.name, cells: cells(item) }));
     alignColumns(rows, SIZE_COLUMN).forEach((text, i) => {
-        files[i].description = text || undefined;
+        files[i].description = text || NO_DESCRIPTION;
     });
 }
 
@@ -101,6 +98,8 @@ export function detailsWanted(): boolean {
         (!isWindows && !!config(ConfigItem.ShowPermissions)) ||
         ownersWanted() ||
         !!config(ConfigItem.ShowSize) ||
+        !!config(ConfigItem.ShowModified) ||
+        sortOrder() !== "name" ||
         !!config(ConfigItem.ShowLinkTarget)
     );
 }
@@ -132,6 +131,47 @@ export function itemIsDir(item: FileItem): boolean {
         return false;
     }
     return (item.fileType & FileType.Directory) === FileType.Directory;
+}
+
+const SORT_ORDERS = ["name", "modified", "size"] as const;
+type SortOrder = (typeof SORT_ORDERS)[number];
+
+/** The order that was chosen last in this window. */
+let chosenOrder: SortOrder | undefined;
+
+export function sortOrder(): SortOrder {
+    const order = chosenOrder ?? config<SortOrder>(ConfigItem.SortBy);
+    return order && SORT_ORDERS.includes(order) ? order : "name";
+}
+
+export function nextSortOrder() {
+    chosenOrder = SORT_ORDERS[(SORT_ORDERS.indexOf(sortOrder()) + 1) % SORT_ORDERS.length];
+}
+
+/**
+ * Sort by the chosen order. The newest or largest come first, files and folders mixed as in
+ * `ls -lt`, and then those whose time or size is not known. Actions stay at the top.
+ */
+export function sortItems(items: FileItem[]) {
+    const order = sortOrder();
+    if (order === "name") {
+        return;
+    }
+    const value = ({ details }: FileItem) =>
+        (order === "modified" ? details?.modified : details?.isDirectory ? -1 : details?.size) ??
+        -1;
+    items.sort((left, right) => {
+        if (left.action !== undefined || right.action !== undefined) {
+            return Number(left.action === undefined) - Number(right.action === undefined);
+        }
+        return (
+            value(right) - value(left) ||
+            fileRecordCompare(
+                [left.name, left.fileType ?? FileType.Unknown],
+                [right.name, right.fileType ?? FileType.Unknown],
+            )
+        );
+    });
 }
 
 const collator = new Intl.Collator(undefined, { numeric: true });
