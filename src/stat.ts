@@ -5,6 +5,8 @@ import { Uri } from "vscode";
 /** Extra information shown next to each entry. Only available for `file:` URIs. */
 export interface EntryDetails {
     mode?: number;
+    uid?: number;
+    gid?: number;
     size?: number;
     isDirectory: boolean;
     isSymbolicLink: boolean;
@@ -23,6 +25,8 @@ export async function readDetails(path: string): Promise<EntryDetails | undefine
         const st = await FS.promises.lstat(path);
         const details: EntryDetails = {
             mode: st.mode,
+            uid: st.uid,
+            gid: st.gid,
             size: st.size,
             isDirectory: st.isDirectory(),
             isSymbolicLink: st.isSymbolicLink(),

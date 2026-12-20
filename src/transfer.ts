@@ -1,0 +1,254 @@
+import * as vscode from "vscode";
+import * as FS from "fs";
+import * as OSPath from "path";
+import { Uri } from "vscode";
+
+/** A file or folder waiting to be copied or moved to a folder that is yet to be chosen. */
+export interface Transfer {
+    source: Uri;
+    name: string;
+    isDirectory: boolean;
+    move: boolean;
+}
+
+/**
+ * Copy or move the item into `folder`, asking what to do when the name is taken. Returns its
+ * name there, or undefined when it was cancelled or failed (after a message).
+ */
+export async function runTransfer(transfer: Transfer, folder: Uri): Promise<string | undefined> {
+    const { source, move, isDirectory: isFolder } = transfer;
+    const verb = move ? "move" : "copy";
+    const from = await location(source);
+    let name = transfer.name;
+    let target = Uri.joinPath(folder, name);
+    if (isFolder && isSameOrInside(await parentLocation(target), from)) {
+        vscode.window.showErrorMessage(`Can't ${verb} the folder "${name}" into itself`);
+        return undefined;
+    }
+    if (move && (await location(target)) === from) {
+        vscode.window.showInformationMessage(`"${name}" is already in this folder`);
+        return undefined;
+    }
+
+    let replace = false;
+    while (!replace && (await exists(target))) {
+        // Replacing the item itself, or a folder that contains it, would destroy it.
+        const canReplace = !isSameOrInside(from, await location(target));
+        const rename = "$(edit) Use another name…";
+        const overwrite = (await isDirectory(target))
+            ? "$(warning) Overwrite: replace the existing folder and everything in it"
+            : "$(warning) Overwrite the existing file";
+        const cancel = "$(close) Cancel";
+        const choice = await vscode.window.showQuickPick(
+            canReplace ? [rename, overwrite, cancel] : [rename, cancel],
+            { title: `"${name}" already exists in ${folder.fsPath}` },
+        );
+        if (choice === overwrite) {
+            replace = true;
+        } else if (choice === rename) {
+            const newName = await askName(folder, name, isFolder);
+            if (newName === undefined) {
+                return undefined;
+            }
+            name = newName;
+            target = Uri.joinPath(folder, name);
+        } else {
+            return undefined;
+        }
+    }
+
+    try {
+        await vscode.window.withProgress(
+            {
+                location: vscode.ProgressLocation.Notification,
+                title: `${move ? "Moving" : "Copying"} "${transfer.name}"…`,
+            },
+            () => perform(source, target, move, replace),
+        );
+        return name;
+    } catch (error) {
+        vscode.window.showErrorMessage(`Failed to ${verb} "${transfer.name}": ${reason(error)}`);
+        return undefined;
+    }
+}
+
+/** Copy or move, keeping an existing target aside until that has succeeded. */
+async function perform(source: Uri, target: Uri, move: boolean, replace: boolean) {
+    const fs = vscode.workspace.fs;
+    const backupName = `.${OSPath.posix.basename(target.path)}.backup-${Date.now()}`;
+    const backup = replace ? Uri.joinPath(target, "..", backupName) : undefined;
+    const kept = backup ? ` What was there before is kept as "${backup.fsPath}".` : "";
+    if (backup) {
+        await fs.rename(target, backup, { overwrite: false });
+    }
+    try {
+        if (source.scheme === "file") {
+            await (move ? moveOnDisk : copyOnDisk)(source.fsPath, target.fsPath);
+        } else if (move) {
+            await fs.rename(source, target, { overwrite: false });
+        } else {
+            await fs.copy(source, target, { overwrite: false });
+        }
+    } catch (error) {
+        if (await exists(target)) {
+            // What was moved may be only in the target by now, so don't clean it up.
+            throw new Error(
+                `${reason(error)}. Compare "${target.fsPath}" with the original.${kept}`,
+            );
+        }
+        if (backup) {
+            await fs.rename(backup, target, { overwrite: false }).then(undefined, () => {
+                throw new Error(`${reason(error)}.${kept}`);
+            });
+        }
+        throw error;
+    }
+    if (backup) {
+        await fs.delete(backup, { recursive: true, useTrash: false }).then(undefined, () => {
+            vscode.window.showWarningMessage(
+                `The replaced item could not be deleted and is left as "${backup.fsPath}"`,
+            );
+        });
+    }
+}
+
+/**
+ * Copy a file, link or folder to a path where nothing exists. Unlike `workspace.fs.copy`, this
+ * copies symbolic links as links, not what they point to. An incomplete copy is removed.
+ */
+async function copyOnDisk(source: string, target: string) {
+    try {
+        await copyTree(source, target, false);
+    } catch (error) {
+        await FS.promises.rm(target, { recursive: true, force: true }).catch(() => {});
+        throw error;
+    }
+}
+
+async function moveOnDisk(source: string, target: string) {
+    try {
+        await FS.promises.rename(source, target);
+        return;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EXDEV") {
+            throw error;
+        }
+    }
+    // Between disks: delete the original only once all of it has been copied.
+    try {
+        await copyTree(source, target, true);
+    } catch (error) {
+        await FS.promises.rm(target, { recursive: true, force: true }).catch(() => {});
+        throw error;
+    }
+    await FS.promises.rm(source, { recursive: true }).catch((error) => {
+        throw new Error(`Copied, but the original could not be deleted: ${reason(error)}`);
+    });
+}
+
+/** With `exact`, also keep the times and the setuid, setgid and sticky bits. */
+async function copyTree(source: string, target: string, exact: boolean) {
+    const st = await FS.promises.lstat(source);
+    if (st.isSymbolicLink()) {
+        const isFolder = await FS.promises.stat(source).then(
+            (to) => to.isDirectory(),
+            () => false,
+        );
+        // The type matters only on Windows, where a junction needs no special rights.
+        const link = await FS.promises.readlink(source);
+        await FS.promises.symlink(link, target, isFolder ? "junction" : "file");
+        return;
+    }
+    if (st.isDirectory()) {
+        await FS.promises.mkdir(target);
+        for (const name of await FS.promises.readdir(source)) {
+            await copyTree(OSPath.join(source, name), OSPath.join(target, name), exact);
+        }
+    } else if (st.isFile()) {
+        await FS.promises.copyFile(source, target, FS.constants.COPYFILE_EXCL);
+    } else {
+        throw new Error(`"${source}" is not a file, folder or link`);
+    }
+    if (exact) {
+        await FS.promises.utimes(target, st.atime, st.mtime);
+    }
+    // Last, as the folder may be read-only.
+    await FS.promises.chmod(target, st.mode & (exact ? 0o7777 : 0o777));
+}
+
+async function askName(folder: Uri, name: string, isFolder: boolean): Promise<string | undefined> {
+    const extension = isFolder ? "" : OSPath.extname(name);
+    const stem = name.slice(0, name.length - extension.length);
+    let suggestion = `${stem}_copy${extension}`;
+    for (let i = 2; await exists(Uri.joinPath(folder, suggestion)); i++) {
+        suggestion = `${stem}_copy${i}${extension}`;
+    }
+    const result = await vscode.window.showInputBox({
+        prompt: `New name in ${folder.fsPath}`,
+        value: suggestion,
+        valueSelection: [0, suggestion.length - extension.length],
+        validateInput: async (value) => {
+            const text = value.trim();
+            if (["", ".", ".."].includes(text) || /[\\/]/.test(text)) {
+                return "Enter a name without /";
+            }
+            const taken = await exists(Uri.joinPath(folder, text));
+            return taken ? `"${text}" already exists` : undefined;
+        },
+    });
+    return result?.trim();
+}
+
+function reason(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
+
+async function exists(uri: Uri): Promise<boolean> {
+    if (uri.scheme === "file") {
+        // `lstat` also finds a link that points nowhere.
+        return FS.promises.lstat(uri.fsPath).then(
+            () => true,
+            (error) => error.code !== "ENOENT",
+        );
+    }
+    return vscode.workspace.fs.stat(uri).then(
+        () => true,
+        () => false,
+    );
+}
+
+async function isDirectory(uri: Uri): Promise<boolean> {
+    return vscode.workspace.fs.stat(uri).then(
+        (stat) => (stat.type & vscode.FileType.Directory) !== 0,
+        () => false,
+    );
+}
+
+/**
+ * A string that is the same for two URIs of the same item, also when a folder above it is
+ * reached through a link.
+ */
+async function location(uri: Uri): Promise<string> {
+    if (uri.scheme !== "file") {
+        return uri.toString();
+    }
+    const parent = await parentLocation(uri);
+    const name = OSPath.basename(uri.fsPath);
+    return `${parent}${parent.endsWith("/") ? "" : "/"}${ignoreCase ? name.toLowerCase() : name}`;
+}
+
+/** The `location` of the folder that the item is in. */
+async function parentLocation(uri: Uri): Promise<string> {
+    if (uri.scheme !== "file") {
+        return Uri.joinPath(uri, "..").toString();
+    }
+    const parent = OSPath.dirname(uri.fsPath);
+    const path = await FS.promises.realpath(parent).catch(() => parent);
+    return (ignoreCase ? path.toLowerCase() : path).split(OSPath.sep).join("/");
+}
+
+const ignoreCase = process.platform === "win32" || process.platform === "darwin";
+
+function isSameOrInside(path: string, folder: string): boolean {
+    return path === folder || path.startsWith(folder.endsWith("/") ? folder : `${folder}/`);
+}

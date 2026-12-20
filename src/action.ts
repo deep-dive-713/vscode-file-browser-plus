@@ -13,6 +13,12 @@ export enum Action {
     AddToWorkspace,
     CopyPath,
     OpenTerminal,
+    CopyTo,
+    MoveTo,
+    TransferHere,
+    CancelTransfer,
+    AddPlace,
+    GoToPlace,
 }
 
 export function action(label: string, action: Action, name: string = "") {

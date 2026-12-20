@@ -1,6 +1,7 @@
 import { QuickPickItem, QuickInputButton, FileType, ThemeIcon } from "vscode";
 import { Action } from "./action";
 import { config, ConfigItem } from "./extension";
+import { ownerName } from "./owners";
 import { EntryDetails, isWindows, modeString, sizeString } from "./stat";
 
 export const openToSideButton: QuickInputButton = {
@@ -58,6 +59,9 @@ export function updateDescription(item: FileItem) {
         if (!isWindows && config(ConfigItem.ShowPermissions) && d.mode !== undefined) {
             parts.push(modeString(d.mode));
         }
+        if (ownersWanted() && d.uid !== undefined && d.gid !== undefined) {
+            parts.push(`${ownerName("passwd", d.uid)} ${ownerName("group", d.gid)}`);
+        }
         if (config(ConfigItem.ShowSize) && !d.isDirectory && d.size !== undefined) {
             parts.push(sizeString(d.size));
         }
@@ -71,13 +75,24 @@ export function updateDescription(item: FileItem) {
     item.description = parts.length > 0 ? parts.join("  ") : undefined;
 }
 
+/** Whether to show the owner and the group. Windows has no such ids. */
+export function ownersWanted(): boolean {
+    return !isWindows && !!config(ConfigItem.ShowOwner);
+}
+
 /** Whether any of the settings that need `readAllDetails` is on. */
 export function detailsWanted(): boolean {
     return (
         (!isWindows && !!config(ConfigItem.ShowPermissions)) ||
+        ownersWanted() ||
         !!config(ConfigItem.ShowSize) ||
         !!config(ConfigItem.ShowLinkTarget)
     );
+}
+
+/** The name without the folders that it has when subfolders are searched. */
+function baseName(item: FileItem): string {
+    return item.name.slice(item.name.lastIndexOf("/") + 1);
 }
 
 /**
@@ -88,9 +103,10 @@ export function bestMatch(items: FileItem[], value: string): FileItem | undefine
     const text = value.toLowerCase();
     const shortest = (matches: (name: string) => boolean) =>
         items
-            .filter((item) => matches(item.name.toLowerCase()))
+            .filter((item) => matches(baseName(item).toLowerCase()))
             .reduce<FileItem | undefined>(
-                (best, item) => (best && best.name.length <= item.name.length ? best : item),
+                (best, item) =>
+                    best && baseName(best).length <= baseName(item).length ? best : item,
                 undefined,
             );
     return shortest((name) => name.startsWith(text)) ?? shortest((name) => name.includes(text));
@@ -102,6 +118,8 @@ export function itemIsDir(item: FileItem): boolean {
     }
     return (item.fileType & FileType.Directory) === FileType.Directory;
 }
+
+const collator = new Intl.Collator(undefined, { numeric: true });
 
 export function fileRecordCompare(left: [string, FileType], right: [string, FileType]): -1 | 0 | 1 {
     const [leftName, leftDir] = [
@@ -118,6 +136,6 @@ export function fileRecordCompare(left: [string, FileType], right: [string, File
     if (rightDir && !leftDir) {
         return 1;
     }
-    const order = leftName.localeCompare(rightName, undefined, { numeric: true });
+    const order = collator.compare(leftName, rightName);
     return order < 0 ? -1 : order > 0 ? 1 : 0;
 }

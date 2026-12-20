@@ -20,8 +20,13 @@ import {
     detailsWanted,
     fileRecordCompare,
     openToSideButton,
+    ownersWanted,
     updateDescription,
 } from "./fileitem";
+import { lookUpOwner } from "./owners";
+import { addPlace, choosePlace, places } from "./places";
+import { listBelow } from "./search";
+import { Transfer, runTransfer } from "./transfer";
 import { action, Action } from "./action";
 import {
     EntryDetails,
@@ -43,9 +48,14 @@ export enum ConfigItem {
     IgnoreFileTypes = "ignoreFileTypes",
     LabelIgnoredFiles = "labelIgnoredFiles",
     ShowPermissions = "showPermissions",
+    ShowOwner = "showOwner",
     ShowSize = "showSize",
     ShowLinkTarget = "showLinkTarget",
     FolderSizeTimeLimit = "folderSizeTimeLimit",
+    Places = "places",
+    SearchExclude = "searchExclude",
+    SearchMaxItems = "searchMaxItems",
+    SearchTimeLimit = "searchTimeLimit",
 }
 
 export function config<A>(item: ConfigItem): A | undefined {
@@ -93,6 +103,14 @@ class FileBrowser {
     clearingValue: boolean = false;
     disposed: boolean = false;
     autoCompletion?: AutoCompletion;
+    /** Whether `items` are those of all subfolders, named by their relative paths. */
+    searching: boolean = false;
+    /** True while the subfolders are still being read. */
+    walking: boolean = false;
+    /** The item that was selected for the typed text, not by the user. */
+    suggested?: FileItem;
+    /** The item to copy or move once its new folder is chosen. */
+    transfer?: Transfer;
     /** Computed folder sizes for this session, keyed by the folder's file system path. */
     folderSizes = new Map<string, string>();
     /** Increased for every folder size calculation, so an older one can tell it is stale. */
@@ -107,6 +125,14 @@ class FileBrowser {
     newFolderButton: QuickInputButton = {
         iconPath: new ThemeIcon("new-folder"),
         tooltip: "New folder in this folder",
+    };
+    searchButton: QuickInputButton = {
+        iconPath: new ThemeIcon("list-tree"),
+        tooltip: "Search subfolders too (on/off)",
+    };
+    placesButton: QuickInputButton = {
+        iconPath: new ThemeIcon("bookmark"),
+        tooltip: "Go to a place",
     };
     stepOutButton: QuickInputButton = {
         iconPath: new ThemeIcon("arrow-left"),
@@ -125,6 +151,8 @@ class FileBrowser {
         this.current.buttons = [
             this.actionsButton,
             this.newFolderButton,
+            this.searchButton,
+            this.placesButton,
             this.stepOutButton,
             this.stepInButton,
         ];
@@ -170,7 +198,16 @@ class FileBrowser {
         return parent;
     }
 
-    async update() {
+    private title(): string {
+        const path = this.path.fsPath;
+        if (this.transfer && !this.inActions) {
+            return `${this.transfer.move ? "Move" : "Copy"} "${this.transfer.name}" to: ${path}`;
+        }
+        return this.searching ? `${path} and subfolders` : path;
+    }
+
+    /** List the current path. The typed text is cleared, unless `keepValue` is true. */
+    async update(keepValue = false) {
         // FIXME: temporary and UGLY fix of https://github.com/bodil/vscode-file-browser/issues/35.
         // Brought in from here https://github.com/atariq11700/vscode-file-browser/commit/a2525d01f262f17dac2c478e56640c9ce1f65713.
         // this.current.enabled = false;
@@ -181,12 +218,15 @@ class FileBrowser {
         this.updating = true;
         this.listed = undefined;
         // Clear the text before `show()`, which sends the pending changes to VS Code.
-        this.clearingValue ||= this.current.value !== "";
-        this.current.value = "";
+        this.walking = false;
+        if (!keepValue) {
+            this.clearingValue ||= this.current.value !== "";
+            this.current.value = "";
+        }
         this.current.keepScrollPosition = false;
         this.current.show();
         this.current.busy = true;
-        this.current.title = this.path.fsPath;
+        this.current.title = this.title();
 
         try {
             await this.loadItems(this.path.clone(), isStale);
@@ -204,7 +244,7 @@ class FileBrowser {
             return;
         }
         this.current.enabled = true;
-        this.current.busy = false;
+        this.current.busy = this.walking;
         this.updating = false;
         // Handle what was typed while loading.
         if (this.current.value !== "" && !this.clearingValue) {
@@ -225,6 +265,9 @@ class FileBrowser {
             this.items = [
                 action("$(file) Open this file", Action.OpenFile),
                 action("$(split-horizontal) Open this file to the side", Action.OpenFileBeside),
+                action("$(bookmark) Give this file a short name to open it", Action.AddPlace),
+                action("$(files) Copy this file to…", Action.CopyTo),
+                action("$(arrow-swap) Move this file to…", Action.MoveTo),
                 action("$(edit) Rename this file", Action.RenameFile),
                 action("$(trash) Delete this file", Action.DeleteFile),
             ];
@@ -259,6 +302,9 @@ class FileBrowser {
                               Action.AddToWorkspace,
                           ),
                       ]),
+                action("$(bookmark) Give this folder a short name to go to", Action.AddPlace),
+                action("$(files) Copy this folder to…", Action.CopyTo),
+                action("$(arrow-swap) Move this folder to…", Action.MoveTo),
                 action("$(edit) Rename this folder", Action.RenameFile),
                 action("$(trash) Delete this folder", Action.DeleteFile),
             ];
@@ -278,7 +324,11 @@ class FileBrowser {
             );
             this.current.items = this.items;
         } else if (stat && (stat.type & FileType.Directory) === FileType.Directory) {
-            await this.loadFolder(path, isStale);
+            if (this.searching) {
+                await this.loadSubfolders(path, isStale);
+            } else {
+                await this.loadFolder(path, isStale);
+            }
         } else {
             this.items = [action("$(new-folder) Create this folder", Action.NewFolder)];
             this.current.items = this.items;
@@ -293,18 +343,7 @@ class FileBrowser {
             item.extraDescription = this.folderSizes.get(OSPath.join(path.fsPath, item.name));
             return item;
         });
-        if (config(ConfigItem.HideIgnoreFiles)) {
-            try {
-                const rules = await Rules.forPath(path);
-                items = rules.filter(path, items);
-            } catch (error) {
-                // An unreadable ignore file should not keep the folder from being listed.
-                console.warn(`Ignore rules for "${path.fsPath}": ${errorMessage(error)}`);
-            }
-        }
-        if (config(ConfigItem.RemoveIgnoredFiles)) {
-            items = items.filter((item) => item.alwaysShow);
-        }
+        items = (await this.ignoreFilter(path))(items);
         items.forEach(updateDescription);
         if (canUseNodeFs(path.uri) && detailsWanted()) {
             // The details usually arrive at once. If not, show the names without them and fill
@@ -315,15 +354,115 @@ class FileBrowser {
         if (isStale()) {
             return;
         }
+        if (this.transfer) {
+            const { move, name } = this.transfer;
+            items.unshift(
+                action(`$(check) ${move ? "Move" : "Copy"} "${name}" here`, Action.TransferHere),
+                action("$(close) Cancel", Action.CancelTransfer),
+            );
+        }
         this.items = items;
         this.listed = path;
         this.current.items = items;
-        this.current.activeItems = items.filter((item) => this.file.value === item.name);
+        this.current.activeItems = items.filter(
+            (item) => item.action === undefined && this.file.value === item.name,
+        );
+    }
+
+    /** A function that labels or removes ignored files, as set in the settings. */
+    private async ignoreFilter(path: Path): Promise<(items: FileItem[]) => FileItem[]> {
+        let rules: Rules | undefined;
+        if (config(ConfigItem.HideIgnoreFiles)) {
+            try {
+                rules = await Rules.forPath(path);
+            } catch (error) {
+                // An unreadable ignore file should not keep the folder from being listed.
+                console.warn(`Ignore rules for "${path.fsPath}": ${errorMessage(error)}`);
+            }
+        }
+        const remove = config(ConfigItem.RemoveIgnoredFiles);
+        return (items) => {
+            const labelled = rules ? rules.filter(path, items) : items;
+            return remove ? labelled.filter((item) => item.alwaysShow) : labelled;
+        };
+    }
+
+    /** List everything under `path`. What is found first is shown while the rest is read. */
+    private async loadSubfolders(path: Path, isStale: () => boolean) {
+        const filter = await this.ignoreFilter(path);
+        const maxItems = config<number>(ConfigItem.SearchMaxItems) ?? 10000;
+        const seconds = config<number>(ConfigItem.SearchTimeLimit) ?? 5;
+        const limits = {
+            exclude: config<string[]>(ConfigItem.SearchExclude) ?? [],
+            maxItems,
+            timeLimitMs: seconds * 1000,
+        };
+        const found: FileItem[] = [];
+        const onEntries = (entries: [string, FileType][]) => {
+            for (const item of filter(entries.map((entry) => new FileItem(entry)))) {
+                // List only what matches the typed text.
+                item.alwaysShow = false;
+                updateDescription(item);
+                found.push(item);
+            }
+        };
+        const publish = () => {
+            if (isStale() || this.updating) {
+                return;
+            }
+            const active = this.current.activeItems[0];
+            this.items = found.slice();
+            this.refreshList();
+            if (this.current.value !== "" && (!active || active === this.suggested)) {
+                // There may be a better match now.
+                this.onDidChangeValue(this.current.value);
+            }
+        };
+
+        // Show the list now and then, ever less often, as sending a long one takes a while.
+        let delay = 500;
+        let timer = setTimeout(function tick() {
+            publish();
+            delay *= 2;
+            timer = setTimeout(tick, delay);
+        }, delay);
+        this.walking = true;
+        const walk = listBelow(path.uri, limits, onEntries, isStale).then((end) => {
+            clearTimeout(timer);
+            if (isStale()) {
+                return;
+            }
+            this.walking = false;
+            this.current.busy = false;
+            if (end === "maxItems") {
+                this.current.title = `${this.title()} (only the first ${maxItems} items)`;
+            } else if (end === "timeLimit") {
+                this.current.title = `${this.title()} (incomplete: stopped after ${seconds}s)`;
+            }
+            publish();
+        });
+        await Promise.race([walk, new Promise((resolve) => setTimeout(resolve, 300))]);
+        if (!isStale()) {
+            this.items = found.slice();
+            this.listed = path;
+            this.current.items = this.items;
+        }
+    }
+
+    /** Switch between this folder and everything under it, keeping the typed text. */
+    async toggleSearch() {
+        if (this.inActions || this.updating) {
+            return;
+        }
+        this.searching = !this.searching;
+        this.file = None;
+        await this.update(true);
     }
 
     /** Read the details of `items`, and show them as they arrive once the items are listed. */
     private async loadDetails(path: Path, items: FileItem[], isStale: () => boolean) {
         const byName = new Map(items.map((item) => [item.name, item]));
+        const lookups: Promise<void>[] = [];
         let changed = false;
         const refresh = () => {
             if (changed && this.items === items) {
@@ -337,14 +476,26 @@ class FileBrowser {
             [...byName.keys()],
             (name, details) => {
                 const item = byName.get(name);
-                if (item) {
-                    item.details = details;
+                if (!item) {
+                    return;
+                }
+                item.details = details;
+                const show = () => {
                     updateDescription(item);
                     changed = true;
+                };
+                show();
+                if (ownersWanted() && details.uid !== undefined && details.gid !== undefined) {
+                    // Until the names are known, the ids are shown.
+                    const names = lookUpOwner(details.uid, details.gid);
+                    if (names) {
+                        lookups.push(names.then(show));
+                    }
                 }
             },
             isStale,
         );
+        await Promise.all(lookups);
         clearInterval(timer);
         if (!isStale()) {
             refresh();
@@ -372,11 +523,27 @@ class FileBrowser {
             this.autoCompletion = undefined;
         }
 
-        const folder = endsWithPathSeparator(value).value;
+        // While searching, `lib/` is a part of a path to look for, not a folder to step into.
+        const jump =
+            !this.searching ||
+            /^([\\/]|~[\\/]|\.\.[\\/]|[a-z]:)/i.test(value) ||
+            this.placeOf(value) !== undefined;
+        const folder = jump ? endsWithPathSeparator(value).value : undefined;
         if (folder === "..") {
             this.stepOut();
         } else if (folder !== undefined) {
-            this.stepIntoFolder(this.typedPath(value));
+            const place = this.placeOf(value);
+            if (place) {
+                this.goTo(place);
+            } else {
+                this.stepIntoFolder(this.typedPath(value));
+            }
+        } else if (this.searching) {
+            // VS Code filters the list. Select a file or folder with a matching name, if any.
+            this.suggested = value === "" ? undefined : bestMatch(this.items, value);
+            if (this.suggested) {
+                this.current.activeItems = [this.suggested];
+            }
         } else {
             this.current.keepScrollPosition = false;
             const shown = this.itemsFor(value);
@@ -389,13 +556,32 @@ class FileBrowser {
                     ? undefined
                     : (this.items.find((item) => item.name === value) ??
                       bestMatch(this.items, value) ??
-                      shown[shown.length - 1]);
+                      shown.find((item) => item.action === Action.GoToPlace) ??
+                      shown.find((item) => item.action === Action.NewFile));
             this.current.activeItems = selected ? [selected] : [];
         }
     }
 
-    /** The path meant by the typed text: absolute, under the home folder, or in this folder. */
+    /** The path that the typed text means when it starts with the short name of a place. */
+    private placeOf(value: string): Path | undefined {
+        const [, name, rest] = /^([^\\/]+)[\\/](.*)$/.exec(value) ?? [];
+        if (name === undefined || this.items.some((item) => item.name === name)) {
+            return undefined;
+        }
+        const below = endsWithPathSeparator(rest).getOr(rest);
+        const place = places().get(name);
+        return place && below ? place.append(below) : place;
+    }
+
+    /**
+     * The path meant by the typed text: absolute, under a place or the home folder, or in this
+     * folder.
+     */
     private typedPath(value: string): Path {
+        const place = this.placeOf(value);
+        if (place) {
+            return place;
+        }
         if (/^~[\\/]/.test(value)) {
             return Path.fromFilePath(OSPath.join(OS.homedir(), value.slice(2)));
         }
@@ -413,9 +599,16 @@ class FileBrowser {
         return !!vscode.workspace.workspaceFolders?.some((f) => new Path(f.uri).equals(folder));
     }
 
-    /** `items`, followed by "open as new file" when the typed text is not the name of an item. */
+    /**
+     * `items`, followed by matching places and "open as new file" when the typed text is not the
+     * name of an item.
+     */
     private itemsFor(value: string): FileItem[] {
-        if (value === "" || this.items.some((item) => item.name === value)) {
+        if (
+            this.searching ||
+            value === "" ||
+            this.items.some((item) => item.name === value)
+        ) {
             return this.items;
         }
         const newItem = {
@@ -425,7 +618,16 @@ class FileBrowser {
             alwaysShow: true,
             action: Action.NewFile,
         };
-        return [...this.items, newItem];
+        const placeItems = [...places()]
+            .filter(([name]) => name.startsWith(value))
+            .map(([name, path]) => ({
+                label: `$(bookmark) ${name}`,
+                name: `${name}/`,
+                description: path.fsPath,
+                alwaysShow: true,
+                action: Action.GoToPlace,
+            }));
+        return [...this.items, ...placeItems, ...(this.transfer ? [] : [newItem])];
     }
 
     /** Show changed descriptions, keeping the typed text, the selected item and the scrolling. */
@@ -451,6 +653,10 @@ class FileBrowser {
             this.actions();
         } else if (button === this.newFolderButton) {
             this.newFolder();
+        } else if (button === this.searchButton) {
+            this.toggleSearch();
+        } else if (button === this.placesButton) {
+            this.showPlaces();
         }
     }
 
@@ -468,8 +674,9 @@ class FileBrowser {
         if (!this.path.equals(folder)) {
             this.path = folder;
             this.file = this.pathHistory[this.path.id] || None;
-            await this.update();
         }
+        this.searching = false;
+        await this.update();
     }
 
     async stepIn() {
@@ -483,9 +690,12 @@ class FileBrowser {
             } else if (item.fileType !== undefined) {
                 if ((item.fileType & FileType.Directory) === FileType.Directory) {
                     await this.stepIntoFolder(this.path.append(item.name));
+                } else if (this.transfer) {
+                    this.askForFolder();
                 } else if ((item.fileType & FileType.File) === FileType.File) {
                     this.path.push(item.name);
                     this.file = None;
+                    this.searching = false;
                     this.inActions = true;
                     await this.update();
                 }
@@ -496,18 +706,21 @@ class FileBrowser {
     async stepOut() {
         this.inActions = false;
         if (!this.path.atTop()) {
-            if (this.listed) {
-                this.pathHistory[this.path.id] = this.activeItem().map((item) => item.name);
+            const item = this.current.activeItems[0];
+            if (this.listed && !this.searching && item && item.action === undefined) {
+                this.pathHistory[this.path.id] = Some(item.name);
             }
+            this.searching = false;
             this.file = this.path.pop();
             await this.update();
         }
     }
 
     async actions() {
-        if (this.inActions || this.updating) {
+        if (this.inActions || this.updating || this.transfer) {
             return;
         }
+        this.searching = false;
         await this.activeItem().match(
             async (item) => {
                 this.inActions = true;
@@ -535,7 +748,7 @@ class FileBrowser {
     }
 
     tabCompletion(tabNext: boolean) {
-        if (this.inActions || this.updating) {
+        if (this.inActions || this.updating || this.searching) {
             return;
         }
 
@@ -544,8 +757,9 @@ class FileBrowser {
             const step = tabNext ? 1 : -1;
             this.autoCompletion.index = (this.autoCompletion.index + length + step) % length;
         } else {
-            const items = this.items.filter((i) =>
-                i.name.toLowerCase().startsWith(this.current.value.toLowerCase()),
+            const value = this.current.value.toLowerCase();
+            const items = this.items.filter(
+                (i) => i.action === undefined && i.name.toLowerCase().startsWith(value),
             );
             this.autoCompletion = {
                 index: tabNext ? 0 : items.length - 1,
@@ -580,6 +794,8 @@ class FileBrowser {
                 (item.fileType & FileType.Directory) === FileType.Directory
             ) {
                 this.stepIn();
+            } else if (this.transfer) {
+                this.askForFolder();
             } else {
                 this.openFile(this.path.append(item.name).uri);
             }
@@ -925,6 +1141,76 @@ class FileBrowser {
         }
     }
 
+    private askForFolder() {
+        vscode.window.showInformationMessage(
+            `Go to a folder and choose "${this.transfer?.move ? "Move" : "Copy"} … here"`,
+        );
+    }
+
+    /** Remember the selected item, and list its folder to choose where it goes. */
+    private async startTransfer(move: boolean) {
+        const source = this.path.uri;
+        const stat = (await this.path.stat()).unwrap();
+        const name = this.path.pop().getOrElse(() => {
+            throw new Error("Can't copy or move an empty file name!");
+        });
+        const isDirectory = !!stat && (stat.type & FileType.Directory) === FileType.Directory;
+        this.transfer = { source, name, isDirectory, move };
+        this.inActions = false;
+        this.file = None;
+        await this.update();
+    }
+
+    private async finishTransfer(transfer: Transfer) {
+        this.keepAlive = true;
+        this.hide();
+        const name = await runTransfer(transfer, this.path.uri);
+        if (name !== undefined) {
+            this.transfer = undefined;
+            this.file = Some(name);
+        }
+        this.show();
+        this.keepAlive = false;
+        await this.update();
+    }
+
+    /** Open a file, or list a folder. */
+    async goTo(path: Path) {
+        const stat = (await path.stat()).unwrap();
+        if (!stat) {
+            vscode.window.showErrorMessage(`Can't find "${path.fsPath}"`);
+        } else if ((stat.type & FileType.Directory) === FileType.Directory) {
+            this.inActions = false;
+            await this.stepIntoFolder(path);
+        } else if (this.transfer) {
+            this.askForFolder();
+        } else {
+            this.openFile(path.uri);
+        }
+    }
+
+    async showPlaces() {
+        this.keepAlive = true;
+        this.hide();
+        const path = await choosePlace();
+        this.show();
+        this.keepAlive = false;
+        if (path) {
+            await this.goTo(path);
+        }
+    }
+
+    private async namePlace() {
+        this.keepAlive = true;
+        this.hide();
+        await addPlace(this.path);
+        this.file = this.path.pop();
+        this.inActions = false;
+        this.show();
+        this.keepAlive = false;
+        await this.update();
+    }
+
     private addToWorkspace() {
         const uri = this.path.uri;
         this.dispose();
@@ -960,9 +1246,8 @@ class FileBrowser {
             case Action.NewFile: {
                 if (item.name && item.name.length > 0) {
                     const path = this.typedPath(item.name);
-                    const stat = (await path.stat()).unwrap();
-                    if (stat && (stat.type & FileType.Directory) === FileType.Directory) {
-                        await this.stepIntoFolder(path);
+                    if ((await path.stat()).isOk()) {
+                        await this.goTo(path);
                     } else {
                         await this.openNewFile(path.uri);
                     }
@@ -1038,6 +1323,30 @@ class FileBrowser {
                 vscode.commands.executeCommand("vscode.openFolder", this.path.uri, true);
                 break;
             }
+            case Action.CopyTo:
+            case Action.MoveTo: {
+                await this.startTransfer(item.action === Action.MoveTo);
+                break;
+            }
+            case Action.TransferHere: {
+                if (this.transfer) {
+                    await this.finishTransfer(this.transfer);
+                }
+                break;
+            }
+            case Action.CancelTransfer: {
+                this.transfer = undefined;
+                await this.update();
+                break;
+            }
+            case Action.AddPlace: {
+                await this.namePlace();
+                break;
+            }
+            case Action.GoToPlace: {
+                await this.goTo(this.typedPath(item.name));
+                break;
+            }
             case Action.AddToWorkspace: {
                 this.addToWorkspace();
                 break;
@@ -1098,6 +1407,19 @@ export function activate(context: vscode.ExtensionContext) {
     register("tabNext", () => active.ifSome((active) => active.tabCompletion(true)));
     register("tabPrev", () => active.ifSome((active) => active.tabCompletion(false)));
     register("openToSide", () => active.ifSome((active) => active.openActiveToSide()));
+    register("searchSubfolders", () => active.ifSome((active) => active.toggleSearch()));
+    register("goToPlace", async () => {
+        if (active.isSome()) {
+            await active.value.showPlaces();
+            return;
+        }
+        const path = await choosePlace();
+        if (path) {
+            active = Some(new FileBrowser(path.parent(), None));
+            setContext(true);
+            await active.value.goTo(path);
+        }
+    });
     register("newFolder", () => active.ifSome((active) => active.newFolder()));
 }
 
