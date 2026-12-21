@@ -42,6 +42,12 @@ const DESCRIPTION_SCALE = 0.9;
 /** Longer names push the columns of their own line to the right, not those of all the others. */
 const MAX_NAME_WIDTH = 24000;
 const GAP = 900;
+/** About as much of a name as VS Code shows next to the buttons, in a window that is not narrow. */
+const MAX_VISIBLE_WIDTH = 39000;
+/** Where the rest of a longer name starts, with some characters shown twice to be safe. */
+const REST_START = 34000;
+/** Names with fewer characters fit, whatever the characters are. */
+const MIN_LONG_LENGTH = 28;
 
 /** Characters of which one stands for all of its kind. */
 const IDEOGRAPH = 0x6f22;
@@ -139,10 +145,30 @@ function textWidth(text: string, size: Size): number {
   return width;
 }
 
+/** The end of a name that is too long for one line, or undefined if it fits. */
+export function restOfName(name: string): string | undefined {
+  if (
+    name.length < MIN_LONG_LENGTH ||
+    textWidth(name, "name") <= MAX_VISIBLE_WIDTH
+  ) {
+    return undefined;
+  }
+  let width = 0;
+  let start = 0;
+  for (const char of name) {
+    width += charWidth(char, "name");
+    if (width > REST_START) {
+      break;
+    }
+    start += char.length;
+  }
+  return name.slice(start);
+}
+
 /** Spaces that are `width` wide, as nearly as possible. */
-function spaces(width: number): string {
-  const space = charWidth(SPACE, "description");
-  const hairSpace = charWidth(HAIR_SPACE, "description");
+function spaces(width: number, size: Size): string {
+  const space = charWidth(SPACE, size);
+  const hairSpace = charWidth(HAIR_SPACE, size);
   let best = "";
   let bestError = Math.abs(width);
   for (let hair = 0; hair <= 4; hair++) {
@@ -162,8 +188,15 @@ export interface Row {
   cells: string[];
 }
 
-/** The text to show after each name, so that the columns in `rightAligned` and the others line up. */
-export function alignColumns(rows: Row[], rightAligned: number): string[] {
+/**
+ * The text to show after each name, so that the columns in `rightAligned` and the others line up,
+ * and the spaces to put at the end of the name for that. They are not in the text, because VS Code
+ * shows that again when the mouse is over it.
+ */
+export function alignColumns(
+  rows: Row[],
+  rightAligned: number,
+): { padding: string; text: string }[] {
   const nameWidths = rows.map((row) => textWidth(row.name, "name"));
   const cellWidths = rows.map((row) =>
     row.cells.map((cell) => textWidth(cell, "description")),
@@ -184,6 +217,7 @@ export function alignColumns(rows: Row[], rightAligned: number): string[] {
     end += width > 0 ? width + GAP : 0;
   }
   return rows.map((row, r) => {
+    let padding = "";
     let text = "";
     // Where the text ends so far. The name is drawn larger.
     let at = (nameWidths[r] - nameColumn) / DESCRIPTION_SCALE;
@@ -193,12 +227,16 @@ export function alignColumns(rows: Row[], rightAligned: number): string[] {
       }
       const width = cellWidths[r][i];
       const target = starts[i] + (i === rightAligned ? widths[i] - width : 0);
-      const gap = spaces(
-        text === "" ? Math.max(0, target - at) : Math.max(GAP / 2, target - at),
-      );
-      text += gap + cell;
-      at += textWidth(gap, "description") + width;
+      if (text === "") {
+        padding = spaces(Math.max(0, target - at) * DESCRIPTION_SCALE, "name");
+        at += textWidth(padding, "name") / DESCRIPTION_SCALE + width;
+        text = cell;
+      } else {
+        const gap = spaces(Math.max(GAP / 2, target - at), "description");
+        at += textWidth(gap, "description") + width;
+        text += gap + cell;
+      }
     });
-    return text;
+    return { padding, text };
   });
 }

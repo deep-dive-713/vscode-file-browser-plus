@@ -19,7 +19,6 @@ import { Path, endsWithPathSeparator, isPartOfNetworkPath } from "./path";
 import { Rules } from "./filter";
 import {
   FileItem,
-  NO_DESCRIPTION,
   bestMatch,
   detailsWanted,
   fileRecordCompare,
@@ -30,6 +29,7 @@ import {
   ownersWanted,
   sortItems,
   sortOrder,
+  describe,
   updateDescriptions,
 } from "./fileitem";
 import { lookUpOwner } from "./owners";
@@ -161,9 +161,12 @@ const history = {
 
 /** An item for a line found in a file of `folder`, to open the file there. */
 function matchItem(match: ContentMatch, folder: Uri, text: string): FileItem {
-  const item = new FileItem([match.file, FileType.File], folder);
-  item.label += `:${match.line + 1}`;
-  item.description = match.text.trim() || NO_DESCRIPTION;
+  const item = new FileItem(
+    [match.file, FileType.File],
+    folder,
+    match.line + 1,
+  );
+  describe(item, match.text.trim());
   item.alwaysShow = true;
   // ripgrep counts bytes, but an editor counts characters.
   const ignoreCase = text === text.toLowerCase();
@@ -536,6 +539,11 @@ class FileBrowser {
         key: "Ctrl + D",
         does: "Change the date format",
         run: () => this.changeDateFormat(),
+      },
+      {
+        key: "Ctrl + U",
+        does: "Calculate the size of the selected folder",
+        run: () => this.calculateSelectedSize(),
       },
       bookmarks,
       up,
@@ -924,7 +932,7 @@ class FileBrowser {
       )) {
         // List only what matches the typed text.
         item.alwaysShow = false;
-        item.description = item.ignoredLabel ?? NO_DESCRIPTION;
+        describe(item, item.ignoredLabel ?? "");
         found.push(item);
       }
     };
@@ -1576,12 +1584,25 @@ class FileBrowser {
     }
   }
 
+  /** When `refreshList()` ran last, and what was selected then. */
+  private lastRefresh?: { active?: FileItem; time: number };
+
   /** Show changed descriptions, keeping the typed text, the selected item and the scrolling. */
   private refreshList() {
     if (!this.listed || this.updating) {
       return;
     }
-    const active = this.current.activeItems[0];
+    let active: FileItem | undefined = this.current.activeItems[0];
+    const last = this.lastRefresh;
+    if (
+      last &&
+      Date.now() - last.time < 500 &&
+      active === this.current.items[0]
+    ) {
+      // VS Code reports the first item as selected for a moment after it gets new items.
+      active = last.active;
+    }
+    this.lastRefresh = { active, time: Date.now() };
     const shown = this.itemsFor(this.current.value);
     this.current.keepScrollPosition = true;
     this.current.items = shown;
@@ -2183,21 +2204,62 @@ class FileBrowser {
    * (`file-browser-plus.folderSizeTimeLimit`) passes.
    */
   async calculateFolderSize() {
-    const folder = this.path.fsPath;
     const name = this.path.pop().getOrElse(() => {
       throw new Error("Can't calculate the size of an empty folder name!");
     });
+    this.inActions = false;
+    this.file = Some(name);
+    await this.measureFolder(name, () => this.update());
+  }
+
+  /** `calculateFolderSize()` for the item selected in the list. */
+  async calculateSelectedSize() {
+    if (this.inActions || this.updating || this.choosing) {
+      return;
+    }
+    const item = this.current.activeItems[0];
+    if (!item || item.action !== undefined || !itemIsDir(item)) {
+      vscode.window.showInformationMessage(
+        "Select a folder to calculate its size",
+      );
+      return;
+    }
+    if (!canUseNodeFs(this.path.uri)) {
+      vscode.window.showInformationMessage(
+        "Only the size of folders on a disk can be calculated",
+      );
+      return;
+    }
+    if (this.searching) {
+      // List the folder that it is in, as sizes are not shown while searching.
+      this.search = undefined;
+      this.path.push(item.name);
+      await this.calculateFolderSize();
+    } else {
+      await this.measureFolder(item.name);
+    }
+  }
+
+  /** Add up the size of `name` in the current folder. `list` lists the folder first. */
+  private async measureFolder(name: string, list?: () => Promise<void>) {
     const parent = this.path.clone();
-    if (this.sizingFolder) {
+    const folder = parent.append(name).fsPath;
+    const previous = this.sizingFolder;
+    if (previous) {
       // Only one calculation runs at a time, so this one ends the previous one.
-      this.folderSizes.delete(this.sizingFolder.path);
+      this.folderSizes.delete(previous.path);
     }
     const job = ++this.sizeJob;
     this.sizingFolder = { path: folder, name, parent };
-    this.inActions = false;
-    this.file = Some(name);
     this.folderSizes.set(folder, "$(sync~spin) calculating size…");
-    await this.update();
+    if (list) {
+      await list();
+    } else {
+      if (previous) {
+        this.refreshFolderSize(previous.name, previous.path, previous.parent);
+      }
+      this.refreshFolderSize(name, folder, parent);
+    }
 
     const limitSeconds = config<number>(ConfigItem.FolderSizeTimeLimit) ?? 10;
     const result = await folderSize(
@@ -2737,6 +2799,9 @@ export function activate(context: vscode.ExtensionContext) {
       (active) => active.changeDateFormat(),
       () => chooseDateFormat(),
     ),
+  );
+  register("calculateFolderSize", () =>
+    active.ifSome((active) => active.calculateSelectedSize()),
   );
   register("changeSort", () => active.ifSome((active) => active.changeSort()));
   register("toggleDotfiles", () =>

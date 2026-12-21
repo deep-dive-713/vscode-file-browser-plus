@@ -50,8 +50,8 @@ export function chooseKey(keys: Key[]): Promise<Key | undefined> {
   );
   picker.items = keys.map((key, i) => ({
     key,
-    label: key.key,
-    description: texts[i],
+    label: key.key + texts[i].padding,
+    description: texts[i].text,
   }));
   picker.matchOnDescription = true;
   picker.title = "Keys";

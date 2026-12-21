@@ -117,7 +117,7 @@
           "minimum": 0
         },
         "file-browser-plus.showSize": {
-          "markdownDescription": "Show the size of each file next to it (like `ls -lh`). Folder sizes are only calculated on request, from the actions of a folder.",
+          "markdownDescription": "Show the size of each file next to it (like `ls -lh`). Folder sizes are only calculated on request, with `Ctrl + U` on a folder.",
           "type": "boolean",
           "default": true
         },
@@ -235,6 +235,11 @@
         "title": "File Browser Plus: Change Date Format"
       },
       {
+        "command": "file-browser-plus.calculateFolderSize",
+        "title": "File Browser Plus: Calculate Folder Size",
+        "enablement": "inFileBrowserPlus"
+      },
+      {
         "command": "file-browser-plus.changeSort",
         "title": "File Browser Plus: Change Sort Order",
         "enablement": "inFileBrowserPlus"
@@ -338,6 +343,11 @@
       {
         "key": "ctrl+d",
         "command": "file-browser-plus.changeDateFormat",
+        "when": "inFileBrowserPlus"
+      },
+      {
+        "key": "ctrl+u",
+        "command": "file-browser-plus.calculateFolderSize",
         "when": "inFileBrowserPlus"
       },
       {

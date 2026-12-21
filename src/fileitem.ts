@@ -7,7 +7,7 @@ import {
   Uri,
 } from "vscode";
 import { Action } from "./action";
-import { alignColumns } from "./columns";
+import { alignColumns, restOfName } from "./columns";
 import { dateFormatter } from "./dates";
 import { config, ConfigItem } from "./extension";
 import { iconOf } from "./icons";
@@ -28,6 +28,8 @@ export const itemActionsButton: QuickInputButton = {
 export class FileItem implements QuickPickItem {
   name: string;
   label: string;
+  /** The label without the spaces that line up the columns. */
+  plainLabel?: string;
   alwaysShow: boolean;
   detail?: string;
   description?: string;
@@ -48,8 +50,8 @@ export class FileItem implements QuickPickItem {
   /** Shown after the other details, e.g. a computed folder size. */
   extraDescription?: string;
 
-  /** The name is relative to `folder`. */
-  constructor(record: [string, FileType], folder: Uri) {
+  /** The name is relative to `folder`. `line` is shown after it, if any. */
+  constructor(record: [string, FileType], folder: Uri, line?: number) {
     const [name, fileType] = record;
     this.name = name;
     this.fileType = fileType;
@@ -60,12 +62,31 @@ export class FileItem implements QuickPickItem {
       Uri.joinPath(folder, name),
       fileType,
     );
-    this.label = prefix + name;
+    this.plainLabel = prefix + name + (line === undefined ? "" : `:${line}`);
+    this.label = this.plainLabel;
     this.iconPath = iconPath;
     this.resourceUri = resourceUri;
     this.buttons = itemIsDir(this)
       ? [itemActionsButton]
       : [openToSideButton, itemActionsButton];
+  }
+}
+
+/**
+ * Show `text` after the name and `padding`. If the name is too long to be seen, VS Code cuts it
+ * off, with all that follows, so show the rest of it in a second line.
+ */
+export function describe(item: FileItem, text: string, padding = "") {
+  const label = item.plainLabel ?? item.label;
+  const rest = restOfName(label.replace(/^\$\([^)]*\) /, ""));
+  if (rest === undefined) {
+    item.label = label + padding;
+    item.description = text || NO_DESCRIPTION;
+    item.detail = undefined;
+  } else {
+    item.label = label;
+    item.description = NO_DESCRIPTION;
+    item.detail = `…${rest}${text && "   "}${text}`;
   }
 }
 
@@ -110,9 +131,9 @@ export function updateDescriptions(items: FileItem[]) {
     name: item.name,
     cells: cells(item, date),
   }));
-  alignColumns(rows, SIZE_COLUMN).forEach((text, i) => {
-    files[i].description = text || NO_DESCRIPTION;
-  });
+  alignColumns(rows, SIZE_COLUMN).forEach(({ padding, text }, i) =>
+    describe(files[i], text, padding),
+  );
 }
 
 /** Whether to show the owner and the group. Windows has no such ids. */
