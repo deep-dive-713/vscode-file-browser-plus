@@ -84,6 +84,14 @@ export interface CharWidths {
 }
 type Size = keyof CharWidths;
 
+const ASCII_END = 0x80;
+/** The measured widths of ASCII characters and of their pairs, for speed. */
+interface AsciiWidths {
+  chars: Float64Array;
+  pairs: Float64Array;
+}
+let asciiWidths: { [size in Size]: AsciiWidths } | undefined;
+
 let measured:
   | {
       [size in Size]: {
@@ -102,6 +110,42 @@ export function setCharWidths(widths: CharWidths) {
     name: toMaps(widths.name),
     description: toMaps(widths.description),
   };
+  const toArrays = (font: FontWidths): AsciiWidths => {
+    const chars = new Float64Array(ASCII_END);
+    const pairs = new Float64Array(ASCII_END * ASCII_END);
+    MEASURED.forEach((code, i) => {
+      if (code < ASCII_END) {
+        chars[code] = font.chars[i];
+      }
+    });
+    for (const [pair, width] of Object.entries(font.pairs)) {
+      pairs[pair.charCodeAt(0) * ASCII_END + pair.charCodeAt(1)] = width;
+    }
+    return { chars, pairs };
+  };
+  asciiWidths = {
+    name: toArrays(widths.name),
+    description: toArrays(widths.description),
+  };
+}
+
+/** `textWidth()` for text of measured ASCII characters only, or undefined for other text. */
+function asciiWidth(text: string, size: Size): number | undefined {
+  const widths = asciiWidths?.[size];
+  if (!widths) {
+    return undefined;
+  }
+  let width = 0;
+  let previous = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x20 || code > 0x7e) {
+      return undefined;
+    }
+    width += widths.chars[code] + widths.pairs[previous * ASCII_END + code];
+    previous = code;
+  }
+  return width;
 }
 
 function charWidth(char: string, size: Size): number {
@@ -136,6 +180,10 @@ function charWidth(char: string, size: Size): number {
 }
 
 function textWidth(text: string, size: Size): number {
+  const ascii = asciiWidth(text, size);
+  if (ascii !== undefined) {
+    return ascii;
+  }
   const pairs = measured?.[size].pairs;
   let width = 0;
   let previous = "";

@@ -206,6 +206,16 @@ export interface FolderSize {
   cancelled: boolean;
 }
 
+/** The size of a folder below the one that was measured. */
+export interface SubfolderSize extends FolderSize {
+  path: string;
+  /** 1 for a folder directly in the measured one. */
+  depth: number;
+}
+
+/** How many folders are read at the same time. */
+const FOLDERS_AT_ONCE = 8;
+
 /** The names of the folders in `folder`, and the size of the files that are directly in it. */
 export async function shallowSize(
   folder: string,
@@ -247,44 +257,50 @@ export async function folderSize(
   root: string,
   timeLimitMs: number,
   isCancelled: () => boolean,
-): Promise<FolderSize> {
+): Promise<FolderSize & { subfolders: SubfolderSize[] }> {
+  interface Folder extends SubfolderSize {
+    parent?: Folder;
+    /** Whether it was reached before the time limit. */
+    isRead: boolean;
+  }
   const deadline = Date.now() + timeLimitMs;
-  const result: FolderSize = {
+  const newFolder = (path: string, parent?: Folder): Folder => ({
+    path,
+    parent,
+    depth: parent ? parent.depth + 1 : 0,
     bytes: 0,
     files: 0,
     unreadable: 0,
     timedOut: false,
     cancelled: false,
-  };
-  const countUnreadable = (error: NodeJS.ErrnoException) => {
-    // Something deleted during the walk is not a problem.
-    if (error.code !== "ENOENT") {
-      result.unreadable++;
-    }
-    return undefined;
-  };
-  const stack = [root];
-  while (stack.length > 0) {
-    if (isCancelled()) {
-      result.cancelled = true;
-      break;
-    }
-    if (timeLimitMs > 0 && Date.now() > deadline) {
-      result.timedOut = true;
-      break;
-    }
-    const dir = stack.pop() as string;
+    isRead: false,
+  });
+  const top = newFolder(root);
+  /** Each folder comes after the one that it is in. */
+  const found = [top];
+  const waiting = [top];
+  let cancelled = false;
+  let timedOut = false;
+
+  const read = async (folder: Folder) => {
+    const countUnreadable = (error: NodeJS.ErrnoException) => {
+      // Something deleted during the walk is not a problem.
+      if (error.code !== "ENOENT") {
+        folder.unreadable++;
+      }
+      return undefined;
+    };
+    folder.isRead = true;
     const entries = await FS.promises
-      .readdir(dir, { withFileTypes: true })
+      .readdir(folder.path, { withFileTypes: true })
       .catch(countUnreadable);
-    if (!entries) {
-      continue;
-    }
     const files: string[] = [];
-    for (const entry of entries) {
-      const full = OSPath.join(dir, entry.name);
+    for (const entry of entries ?? []) {
+      const full = OSPath.join(folder.path, entry.name);
       if (entry.isDirectory()) {
-        stack.push(full);
+        const subfolder = newFolder(full, folder);
+        found.push(subfolder);
+        waiting.push(subfolder);
       } else if (entry.isFile()) {
         files.push(full);
       }
@@ -293,13 +309,55 @@ export async function folderSize(
       files.map(async (file) => {
         const st = await FS.promises.lstat(file).catch(countUnreadable);
         if (st) {
-          result.bytes += st.size;
-          result.files++;
+          folder.bytes += st.size;
+          folder.files++;
         }
       }),
     );
+  };
+
+  await new Promise<void>((resolve, reject) => {
+    let running = 0;
+    const next = () => {
+      cancelled ||= isCancelled();
+      timedOut ||=
+        waiting.length > 0 && timeLimitMs > 0 && Date.now() > deadline;
+      while (
+        !cancelled &&
+        !timedOut &&
+        running < FOLDERS_AT_ONCE &&
+        waiting.length > 0
+      ) {
+        running++;
+        read(waiting.pop()!).then(() => {
+          running--;
+          next();
+        }, reject);
+      }
+      if (running === 0) {
+        resolve();
+      }
+    };
+    next();
+  });
+
+  // From the deepest ones up, so that each is complete when it is added to the one it is in.
+  for (let i = found.length - 1; i > 0; i--) {
+    const { parent, bytes, files, unreadable, timedOut, isRead } = found[i];
+    parent!.bytes += bytes;
+    parent!.files += files;
+    parent!.unreadable += unreadable;
+    parent!.timedOut ||= timedOut || !isRead;
   }
-  return result;
+  const { bytes, files, unreadable } = top;
+  return {
+    bytes,
+    files,
+    unreadable,
+    timedOut,
+    cancelled,
+    subfolders: found.slice(1).filter((folder) => folder.isRead),
+  };
 }
 
 export interface TreeCount {

@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import * as FS from "fs";
 import * as OSPath from "path";
 import { FileType, ThemeIcon, Uri } from "vscode";
+import { setting } from "./extension";
 
 /** What to add to an item of a list to give it an icon. */
 export interface ItemIcon {
@@ -52,9 +53,7 @@ export function iconOf(uri: Uri, fileType: FileType): ItemIcon {
   if (!canUseTheme) {
     return { prefix: `$(${id}) ` };
   }
-  const theme = vscode.workspace
-    .getConfiguration("workbench")
-    .get<string | null>("iconTheme");
+  const theme = setting<string | null>("workbench", "iconTheme");
   const themed = !isLink && !!theme && (!isFolder || themeHasFolders(theme));
   return {
     prefix: "",

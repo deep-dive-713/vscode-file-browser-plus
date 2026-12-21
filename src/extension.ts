@@ -81,6 +81,7 @@ import {
   countTree,
   FolderSize,
   folderSize,
+  SubfolderSize,
   shallowSize,
   isWindows,
   modeString,
@@ -113,8 +114,26 @@ export enum ConfigItem {
   SearchTimeLimit = "searchTimeLimit",
 }
 
+/**
+ * The settings read since VS Code could last change them. Reading one takes long enough to notice
+ * when it is done for each of thousands of files.
+ */
+let settings: Map<string, unknown> | undefined;
+
+export function setting<A>(section: string, name: string): A | undefined {
+  if (!settings) {
+    settings = new Map();
+    setImmediate(() => (settings = undefined));
+  }
+  const key = `${section}.${name}`;
+  if (!settings.has(key)) {
+    settings.set(key, vscode.workspace.getConfiguration(section).get(name));
+  }
+  return settings.get(key) as A | undefined;
+}
+
 export function config<A>(item: ConfigItem): A | undefined {
-  return vscode.workspace.getConfiguration("file-browser-plus").get(item);
+  return setting("file-browser-plus", item);
 }
 
 /** For example `Σ ≥ 1.2G (3,456+ files, stopped after 10s)`. */
@@ -132,6 +151,23 @@ function sizeText(size: FolderSize, timeNote: string): string {
   const atLeast = timedOut || unreadable > 0 ? "≥ " : "";
   return `Σ ${atLeast}${sizeString(bytes)} (${notes.join(", ")})`;
 }
+
+/** What is known of the size of a folder. */
+type ShownSize =
+  /** While it is being calculated. */
+  | { text: string }
+  /** `note` tells why it is not complete, if so. */
+  | { size: FolderSize; note: string };
+
+/** Only made for those that are shown, as formatting numbers is slow. */
+function shownText(shown: ShownSize | undefined): string | undefined {
+  return (
+    shown && ("size" in shown ? sizeText(shown.size, shown.note) : shown.text)
+  );
+}
+
+/** Of how many folders to remember the size. More would take too much memory. */
+const MAX_FOLDER_SIZES = 100000;
 
 /** What a permission change applies to. */
 interface PermissionTargets {
@@ -297,7 +333,7 @@ class FileBrowser {
   /** The list for many items, which stays the same while typing (see `MANY_ITEMS`). */
   private fixedList?: { items: FileItem[]; shown: FileItem[] };
   /** Computed folder sizes for this session, keyed by the folder's file system path. */
-  folderSizes = new Map<string, { text: string; bytes?: number }>();
+  folderSizes = new Map<string, ShownSize>();
   /** Increased for every folder size calculation, so an older one can tell it is stale. */
   sizeJob: number = 0;
   /** The folder whose size is being calculated. */
@@ -876,7 +912,6 @@ class FileBrowser {
         return item;
       });
     items = (await this.ignoreFilter(path))(items);
-    updateDescriptions(items);
     if (canUseNodeFs(path.uri) && detailsWanted()) {
       // The details usually arrive at once. If not, show the names without them and fill
       // them in later.
@@ -886,11 +921,11 @@ class FileBrowser {
         new Promise((resolve) => setTimeout(resolve, 150)),
       ]);
       sortItems(items);
-      updateDescriptions(items);
     }
     if (isStale()) {
       return;
     }
+    updateDescriptions(items);
     this.keepMarks(items, path);
     if (this.choosing) {
       const { verb, what } = this.choosing;
@@ -903,7 +938,7 @@ class FileBrowser {
       );
     }
     if (!this.comparing && !this.saving && !this.transfer) {
-      const size = this.folderSizes.get(path.fsPath)?.text;
+      const size = shownText(this.folderSizes.get(path.fsPath));
       items.unshift(dotItem(".", path.uri, size));
     }
     if (!path.atTop()) {
@@ -996,6 +1031,23 @@ class FileBrowser {
     this.watcher = { path, watcher };
   }
 
+  /** While the folder is listed again because something in it changed. */
+  private relisting?: Promise<void>;
+
+  /**
+   * Run `run` for a key or a button. The user can't know that the list is being updated just then,
+   * so it waits for that instead of being ignored.
+   */
+  async whenListed(run: () => unknown) {
+    if (this.relisting) {
+      await this.relisting;
+      if (this.disposed) {
+        return;
+      }
+    }
+    await run();
+  }
+
   /** List the folder again, keeping the typed text, the selected item and the scrolling. */
   private async listAgain(path: Path) {
     if (this.disposed || !this.listed?.equals(path) || this.searching) {
@@ -1011,12 +1063,21 @@ class FileBrowser {
       active && (active.action === undefined || isDot(active))
         ? Some(active.name)
         : this.file;
-    await this.update(true, true);
-    const same =
-      active && this.current.items.find((item) => item.name === active.name);
-    if (same && !this.updating) {
-      this.current.activeItems = [same];
-    }
+    const relist = async () => {
+      await this.update(true, true);
+      const same =
+        active && this.current.items.find((item) => item.name === active.name);
+      if (same && !this.updating) {
+        this.current.activeItems = [same];
+      }
+    };
+    const relisting = relist().finally(() => {
+      if (this.relisting === relisting) {
+        this.relisting = undefined;
+      }
+    });
+    this.relisting = relisting;
+    await relisting;
   }
 
   /** A function that labels or removes ignored files, as set in the settings. */
@@ -1767,6 +1828,10 @@ class FileBrowser {
   }
 
   onDidTriggerButton(button: QuickInputButton) {
+    if (this.relisting) {
+      this.whenListed(() => this.onDidTriggerButton(button));
+      return;
+    }
     if (button === this.keysButton) {
       this.showKeyList();
     } else if (button === this.stepInButton) {
@@ -1795,6 +1860,18 @@ class FileBrowser {
   }
 
   onDidTriggerItemButton(event: vscode.QuickPickItemButtonEvent<FileItem>) {
+    if (this.relisting) {
+      this.whenListed(() => {
+        const { name, action } = event.item;
+        const item = this.items.find(
+          (item) => item.name === name && item.action === action,
+        );
+        if (item) {
+          this.onDidTriggerItemButton({ button: event.button, item });
+        }
+      });
+      return;
+    }
     if (event.button === openToSideButton && !this.updating) {
       const { name, position } = event.item;
       this.openFile(this.path.append(name).uri, ViewColumn.Beside, position);
@@ -2156,6 +2233,10 @@ class FileBrowser {
   }
 
   onDidAccept() {
+    if (this.relisting) {
+      this.whenListed(() => this.onDidAccept());
+      return;
+    }
     if (this.updating) {
       return;
     }
@@ -2631,10 +2712,7 @@ class FileBrowser {
     if (result.cancelled) {
       this.folderSizes.delete(folder);
     } else {
-      this.folderSizes.set(folder, {
-        text: sizeText(result, `stopped after ${limitSeconds}s`),
-        bytes: result.bytes,
-      });
+      this.rememberSizes(folder, result, limitSeconds);
     }
     this.refreshFolderSize(name, folder, parent);
     return result.cancelled ? undefined : result;
@@ -2651,23 +2729,29 @@ class FileBrowser {
     if (previous) {
       this.folderSizes.delete(previous.path);
     }
+    if (this.folderSizes.size > MAX_FOLDER_SIZES / 2) {
+      this.folderSizes.clear();
+    }
     const job = ++this.sizeJob;
     this.sizingFolder = { path: root, name: ".", parent };
     const isStopped = () =>
       this.disposed ||
       this.sizeJob !== job ||
       !(this.path.equals(parent) || this.folderPath().equals(parent));
-    let shown = 0;
-    const show = (text?: string, bytes?: number) => {
-      if (text === undefined) {
-        this.folderSizes.delete(root);
+    let lastTime = 0;
+    const show = (shown?: ShownSize) => {
+      if (shown) {
+        this.folderSizes.set(root, shown);
       } else {
-        this.folderSizes.set(root, { text, bytes });
+        this.folderSizes.delete(root);
       }
       // Not more often, as `refreshList()` could then undo a move of the selection.
-      const done = !text?.startsWith("$(sync~spin)");
-      if ((done || Date.now() - shown > 700) && this.listed?.equals(parent)) {
-        shown = Date.now();
+      const done = !shown || "size" in shown;
+      if (
+        (done || Date.now() - lastTime > 700) &&
+        this.listed?.equals(parent)
+      ) {
+        lastTime = Date.now();
         for (const item of this.items) {
           if (item.action === undefined || item.name === ".") {
             const path =
@@ -2682,7 +2766,7 @@ class FileBrowser {
         this.refreshList();
       }
     };
-    show("$(sync~spin) calculating size…");
+    show({ text: "$(sync~spin) calculating size…" });
 
     const limitSeconds = config<number>(ConfigItem.FolderSizeTimeLimit) ?? 10;
     let total: FolderSize;
@@ -2702,18 +2786,15 @@ class FileBrowser {
         if (result.cancelled || isStopped()) {
           break;
         }
-        this.folderSizes.set(folder, {
-          text: sizeText(result, `stopped after ${limitSeconds}s`),
-          bytes: result.bytes,
-        });
+        this.rememberSizes(folder, result, limitSeconds);
         total.bytes += result.bytes;
         total.files += result.files;
         total.unreadable += result.unreadable;
         total.timedOut ||= result.timedOut;
         stoppedFolders += result.timedOut ? 1 : 0;
-        show(
-          `$(sync~spin) Σ ${sizeString(total.bytes)} so far (${i + 1} of ${folders.length} folders)`,
-        );
+        show({
+          text: `$(sync~spin) Σ ${sizeString(total.bytes)} so far (${i + 1} of ${folders.length} folders)`,
+        });
       }
     } catch (error) {
       if (!isStopped()) {
@@ -2732,12 +2813,38 @@ class FileBrowser {
     show(
       isStopped()
         ? undefined
-        : sizeText(
-            total!,
-            `${stoppedFolders} folder${stoppedFolders === 1 ? "" : "s"} stopped after ${limitSeconds}s`,
-          ),
-      isStopped() ? undefined : total!.bytes,
+        : {
+            size: total!,
+            note: `${stoppedFolders} folder${stoppedFolders === 1 ? "" : "s"} stopped after ${limitSeconds}s`,
+          },
     );
+  }
+
+  /** Remember the size of a folder and of those below it, to show them there at once. */
+  private rememberSizes(
+    folder: string,
+    size: FolderSize & { subfolders: SubfolderSize[] },
+    limitSeconds: number,
+  ) {
+    const note = `stopped after ${limitSeconds}s`;
+    const remember = (path: string, size: FolderSize) =>
+      this.folderSizes.set(path, { size, note });
+    remember(folder, size);
+    // If there are too many, those that are nearer.
+    const atDepth: number[] = [];
+    for (const { depth } of size.subfolders) {
+      atDepth[depth] = (atDepth[depth] ?? 0) + 1;
+    }
+    let free = MAX_FOLDER_SIZES - this.folderSizes.size;
+    let maxDepth = 0;
+    while (atDepth[maxDepth + 1] <= free) {
+      free -= atDepth[++maxDepth];
+    }
+    for (const subfolder of size.subfolders) {
+      if (subfolder.depth <= maxDepth) {
+        remember(subfolder.path, subfolder);
+      }
+    }
   }
 
   /** Show the stored folder size on the item without listing the folder again. */
@@ -2756,8 +2863,8 @@ class FileBrowser {
   /** Put the stored size of the folder at `path` on its item, if there is one. */
   private showFolderSize(item: FileItem, path: string) {
     const size = this.folderSizes.get(path);
-    item.extraDescription = size?.text;
-    item.folderBytes = size?.bytes;
+    item.extraDescription = shownText(size);
+    item.folderBytes = size && "size" in size ? size.size.bytes : undefined;
   }
 
   /** Move folders to their place after their size became known. */
@@ -3221,6 +3328,9 @@ class FileBrowser {
 
 export function activate(context: vscode.ExtensionContext) {
   setContext(false);
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration(() => (settings = undefined)),
+  );
   trackRecent(context);
 
   const register = (name: string, callback: () => unknown) =>
@@ -3285,42 +3395,64 @@ export function activate(context: vscode.ExtensionContext) {
       })
       .ifSome((active) => active.rename()),
   );
-  register("stepIn", () => active.ifSome((active) => active.stepIn()));
-  register("stepOut", () => active.ifSome((active) => active.stepOut()));
-  register("goBack", () => active.ifSome((active) => active.goBack()));
-  register("goForward", () => active.ifSome((active) => active.goForward()));
-  register("actions", () => active.ifSome((active) => active.actions()));
+  register("stepIn", () =>
+    active.ifSome((active) => active.whenListed(() => active.stepIn())),
+  );
+  register("stepOut", () =>
+    active.ifSome((active) => active.whenListed(() => active.stepOut())),
+  );
+  register("goBack", () =>
+    active.ifSome((active) => active.whenListed(() => active.goBack())),
+  );
+  register("goForward", () =>
+    active.ifSome((active) => active.whenListed(() => active.goForward())),
+  );
+  register("actions", () =>
+    active.ifSome((active) => active.whenListed(() => active.actions())),
+  );
   register("tabNext", () =>
-    active.ifSome((active) => active.tabCompletion(true)),
+    active.ifSome((active) =>
+      active.whenListed(() => active.tabCompletion(true)),
+    ),
   );
   register("tabPrev", () =>
-    active.ifSome((active) => active.tabCompletion(false)),
+    active.ifSome((active) =>
+      active.whenListed(() => active.tabCompletion(false)),
+    ),
   );
   register("openToSide", () =>
-    active.ifSome((active) => active.openActiveToSide()),
+    active.ifSome((active) =>
+      active.whenListed(() => active.openActiveToSide()),
+    ),
   );
   register("searchSubfolders", () =>
-    active.ifSome((active) => active.toggleSearch()),
+    active.ifSome((active) => active.whenListed(() => active.toggleSearch())),
   );
   register("searchContents", () =>
-    active.ifSome((active) => active.toggleContents()),
+    active.ifSome((active) => active.whenListed(() => active.toggleContents())),
   );
   register("changeDateFormat", () =>
     active.match(
-      (active) => active.changeDateFormat(),
+      (active) => active.whenListed(() => active.changeDateFormat()),
       () => chooseDateFormat(),
     ),
   );
   register("calculateFolderSize", () =>
-    active.ifSome((active) => active.calculateSelectedSize()),
+    active.ifSome((active) =>
+      active.whenListed(() => active.calculateSelectedSize()),
+    ),
   );
-  register("toggleMark", () => active.ifSome((active) => active.toggleMark()));
-  register("changeSort", () => active.ifSome((active) => active.changeSort()));
+  register("toggleMark", () =>
+    active.ifSome((active) => active.whenListed(() => active.toggleMark())),
+  );
+  register("changeSort", () =>
+    active.ifSome((active) => active.whenListed(() => active.changeSort())),
+  );
   register("toggleDotfiles", () =>
-    active.ifSome((active) => active.toggleDotfiles()),
+    active.ifSome((active) => active.whenListed(() => active.toggleDotfiles())),
   );
   register("togglePreview", () =>
-    active.ifSome((active) => active.togglePreview()),
+    active.ifSome((active) => active.whenListed(() => active.togglePreview())),
   );
   register("saveNewFile", async () => {
     const document = vscode.window.activeTextEditor?.document;
@@ -3344,7 +3476,8 @@ export function activate(context: vscode.ExtensionContext) {
   });
   register("goToPlace", async () => {
     if (active.isSome()) {
-      await active.value.showPlaces();
+      const list = active.value;
+      await list.whenListed(() => list.showPlaces());
       return;
     }
     const path = await choosePlace();
@@ -3354,10 +3487,14 @@ export function activate(context: vscode.ExtensionContext) {
       await active.value.goTo(path);
     }
   });
-  register("showKeys", () => active.ifSome((active) => active.showKeyList()));
+  register("showKeys", () =>
+    active.ifSome((active) => active.whenListed(() => active.showKeyList())),
+  );
   register("closeKeys", closeKeyList);
   register("removeBookmark", removeSelectedPlace);
-  register("newFolder", () => active.ifSome((active) => active.newFolder()));
+  register("newFolder", () =>
+    active.ifSome((active) => active.whenListed(() => active.newFolder())),
+  );
 }
 
 export function deactivate() {}
