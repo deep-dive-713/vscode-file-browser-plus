@@ -13,6 +13,12 @@ import * as OSPath from "path";
 
 import { Result, None, Option, Some } from "@bodil/opt";
 import { chooseDateFormat } from "./dates";
+import {
+  chooseMarkedAction,
+  confirmDelete,
+  countItems,
+  MarkedAction,
+} from "./marks";
 import { Key, chooseKey, closeKeyList, keyHint, showKeys } from "./hint";
 import { loadCharWidths } from "./measure";
 import { Path, endsWithPathSeparator, isPartOfNetworkPath } from "./path";
@@ -25,7 +31,9 @@ import {
   itemActionsButton,
   itemIsDir,
   nextSortOrder,
+  markButton,
   openToSideButton,
+  showMark,
   ownersWanted,
   sortItems,
   sortOrder,
@@ -53,6 +61,8 @@ import {
   SearchLimits,
 } from "./search";
 import {
+  SKIP,
+  STOP,
   Transfer,
   askName,
   duplicate,
@@ -66,6 +76,7 @@ import {
   canUseNodeFs,
   chmodAll,
   countTree,
+  FolderSize,
   folderSize,
   isWindows,
   modeString,
@@ -169,6 +180,7 @@ function matchItem(match: ContentMatch, folder: Uri, text: string): FileItem {
     match.line + 1,
   );
   describe(item, match.text.trim());
+  item.buttons = item.buttons?.filter((button) => button !== markButton);
   item.alwaysShow = true;
   // ripgrep counts bytes, but an editor counts characters.
   const ignoreCase = text === text.toLowerCase();
@@ -248,7 +260,12 @@ class FileBrowser {
   /** The item that was selected for the typed text, not by the user. */
   suggested?: FileItem;
   /** The item to copy or move once its new folder is chosen. */
-  transfer?: Transfer;
+  transfer?: { items: Transfer[]; move: boolean };
+  /** The names of the marked items of the listed folder. */
+  private marked = new Set<string>();
+  private markedIn?: Path;
+  /** The size of all marked items, or that it is being calculated. */
+  private markedSize?: string;
   /** The file to compare with the one that the user chooses next. */
   comparing?: { uri: Uri; name: string };
   private preview = new Preview();
@@ -402,17 +419,20 @@ class FileBrowser {
   }
 
   /** What the user chooses a folder (or the file to compare with) for, if anything. */
-  private get choosing(): { verb: string; name: string } | undefined {
+  private get choosing(): { verb: string; what: string } | undefined {
     if (this.saving) {
-      return { verb: "Save", name: this.saving.name };
+      return { verb: "Save", what: `"${this.saving.name}"` };
     }
     if (this.comparing) {
-      return { verb: "Compare", name: this.comparing.name };
+      return { verb: "Compare", what: `"${this.comparing.name}"` };
     }
     return (
       this.transfer && {
         verb: this.transfer.move ? "Move" : "Copy",
-        name: this.transfer.name,
+        what:
+          this.transfer.items.length === 1
+            ? `"${this.transfer.items[0].name}"`
+            : countItems(this.transfer.items.length),
       }
     );
   }
@@ -450,6 +470,9 @@ class FileBrowser {
         none: "",
       }[this.search ?? "none"],
       { name: "", modified: "Newest first", size: "Largest first" }[order],
+      this.marked.size > 0
+        ? `${this.marked.size} marked${this.markedSize ? ` (${this.markedSize})` : ""}, Ctrl + A: actions on them`
+        : "",
       previewWanted() ? "Preview on" : "",
       dotfilesHidden ? "Dotfiles hidden" : "",
     ];
@@ -528,6 +551,15 @@ class FileBrowser {
         does: "Actions (copy, rename, delete…)",
         run: () => this.actions(),
       },
+      ...(this.searching
+        ? []
+        : [
+            {
+              key: "Ctrl + M",
+              does: "Mark or unmark, to act on several items",
+              run: () => this.toggleMark(),
+            },
+          ]),
       ...(this.searching ? [] : [sort]),
       {
         key: "Ctrl + Enter",
@@ -596,9 +628,7 @@ class FileBrowser {
     }
     const choosing = this.choosing;
     const to = this.comparing ? "with" : "to";
-    return choosing
-      ? `${choosing.verb} "${choosing.name}" ${to}: ${path}`
-      : path;
+    return choosing ? `${choosing.verb} ${choosing.what} ${to}: ${path}` : path;
   }
 
   /**
@@ -626,10 +656,13 @@ class FileBrowser {
     this.current.show();
     this.current.busy = true;
     this.current.title = this.title();
-    this.showHint();
     if (!this.inActions) {
+      if (this.searching || this.choosing) {
+        this.unmarkAll();
+      }
       this.recordVisit();
     }
+    this.showHint();
 
     try {
       await this.loadItems(this.path.clone(), isStale);
@@ -829,13 +862,14 @@ class FileBrowser {
     if (isStale()) {
       return;
     }
+    this.keepMarks(items, path);
     if (this.choosing) {
-      const { verb, name } = this.choosing;
+      const { verb, what } = this.choosing;
       const run = this.saving ? Action.SaveHere : Action.TransferHere;
       items.unshift(
         ...(this.comparing
           ? []
-          : [action(`$(check) ${verb} "${name}" here`, run)]),
+          : [action(`$(check) ${verb} ${what} here`, run)]),
         action("$(close) Cancel", Action.CancelTransfer),
       );
     }
@@ -946,6 +980,7 @@ class FileBrowser {
         // List only what matches the typed text.
         item.alwaysShow = false;
         describe(item, item.ignoredLabel ?? "");
+        item.buttons = item.buttons?.filter((button) => button !== markButton);
         found.push(item);
       }
     };
@@ -1597,23 +1632,27 @@ class FileBrowser {
     }
   }
 
+  /**
+   * The selected item. VS Code reports the first one for a moment after it gets new items, so
+   * then it is the one selected by `refreshList()`.
+   */
+  private selectedItem(): FileItem | undefined {
+    const active: FileItem | undefined = this.current.activeItems[0];
+    const last = this.lastRefresh;
+    return last &&
+      Date.now() - last.time < 500 &&
+      active === this.current.items[0]
+      ? last.active
+      : active;
+  }
+
   /** When `refreshList()` ran last, and what was selected then. */
   private lastRefresh?: { active?: FileItem; time: number };
 
   /** Show changed descriptions, keeping the typed text, the selected item and the scrolling. */
-  private refreshList() {
+  private refreshList(active = this.selectedItem()) {
     if (!this.listed || this.updating) {
       return;
-    }
-    let active: FileItem | undefined = this.current.activeItems[0];
-    const last = this.lastRefresh;
-    if (
-      last &&
-      Date.now() - last.time < 500 &&
-      active === this.current.items[0]
-    ) {
-      // VS Code reports the first item as selected for a moment after it gets new items.
-      active = last.active;
     }
     this.lastRefresh = { active, time: Date.now() };
     const shown = this.itemsFor(this.current.value);
@@ -1664,7 +1703,13 @@ class FileBrowser {
         return;
       }
       this.current.activeItems = [event.item];
-      this.actions();
+      this.actions(!this.marked.has(event.item.name));
+    } else if (event.button === markButton && !this.updating) {
+      if (this.choosing) {
+        this.askForFolder();
+        return;
+      }
+      this.toggleMark(event.item);
     }
   }
 
@@ -1730,6 +1775,10 @@ class FileBrowser {
       history.forward = [];
     }
     history.visited = here.clone();
+    if (!this.markedIn?.equals(here)) {
+      this.unmarkAll();
+      this.markedIn = here.clone();
+    }
   }
 
   /** Go back to the folder listed before (Alt+←). */
@@ -1771,8 +1820,159 @@ class FileBrowser {
     }
   }
 
-  async actions() {
+  /** Mark or unmark `clicked`, or the selected item and go on to the next one. */
+  toggleMark(clicked?: FileItem) {
     if (this.inActions || this.updating || this.choosing) {
+      return;
+    }
+    if (this.searching) {
+      vscode.window.showInformationMessage(
+        "Items can be marked in a folder, not while searching",
+      );
+      return;
+    }
+    const item = clicked ?? this.selectedItem();
+    if (!item || item.action !== undefined || item.fileType === undefined) {
+      return;
+    }
+    const mark = !this.marked.has(item.name);
+    if (mark) {
+      this.marked.add(item.name);
+    } else {
+      this.marked.delete(item.name);
+    }
+    this.markedSize = undefined;
+    showMark(item, mark, this.path.uri);
+    // While text is typed, VS Code chooses the order, so the next item is not known.
+    const next =
+      clicked || this.current.value !== ""
+        ? undefined
+        : this.items[this.items.indexOf(item) + 1];
+    this.refreshList(next ?? item);
+    this.showHint();
+  }
+
+  private markedItems(): FileItem[] {
+    return this.items.filter(
+      (item) => item.action === undefined && this.marked.has(item.name),
+    );
+  }
+
+  private unmarkAll() {
+    this.marked.clear();
+    this.markedSize = undefined;
+  }
+
+  /** Show the marks on new `items`, and forget those of items that are gone or hidden. */
+  private keepMarks(items: FileItem[], path: Path) {
+    if (this.marked.size === 0) {
+      return;
+    }
+    const count = this.marked.size;
+    const kept = items.filter((item) => this.marked.has(item.name));
+    this.marked = new Set(kept.map((item) => item.name));
+    kept.forEach((item) => showMark(item, true, path.uri));
+    if (kept.length !== count) {
+      this.markedSize = undefined;
+    }
+    this.showHint();
+  }
+
+  /** Ask what to do with the marked items, and do it. */
+  private async markedActions() {
+    const items = this.markedItems();
+    const names = items.map((item) => item.name);
+    const selected = this.current.activeItems;
+    this.keepAlive = true;
+    this.hide();
+    const chosen = await chooseMarkedAction(names, canUseNodeFs(this.path.uri));
+    if (chosen === MarkedAction.Delete) {
+      if (await confirmDelete(names)) {
+        await this.deleteItems(
+          items.map((item) => ({
+            uri: this.path.append(item.name).uri,
+            what: `${itemIsDir(item) ? "folder" : "file"} "${item.name}"`,
+            recursive: itemIsDir(item),
+          })),
+        );
+        this.show();
+        this.keepAlive = false;
+        await this.update();
+        return;
+      }
+    }
+    this.showAgain(selected);
+    if (chosen === MarkedAction.Copy || chosen === MarkedAction.Move) {
+      const move = chosen === MarkedAction.Move;
+      this.transfer = {
+        move,
+        items: items.map((item) => ({
+          source: this.path.append(item.name).uri,
+          name: item.name,
+          isDirectory: itemIsDir(item),
+          move,
+        })),
+      };
+      this.file = None;
+      await this.update();
+    } else if (chosen === MarkedAction.Size) {
+      await this.measureMarked();
+    } else if (chosen === MarkedAction.Unmark) {
+      items.forEach((item) => showMark(item, false, this.path.uri));
+      this.unmarkAll();
+      this.refreshList(selected[0]);
+      this.showHint();
+    }
+  }
+
+  /** Add up the sizes of the marked items, showing that of each folder next to it. */
+  private async measureMarked() {
+    const folder = this.path.clone();
+    const items = this.markedItems();
+    const isSame = () =>
+      !this.disposed &&
+      this.path.equals(folder) &&
+      this.marked.size === items.length &&
+      items.every((item) => this.marked.has(item.name));
+    this.markedSize = "calculating…";
+    this.showHint();
+    let total = 0;
+    let atLeast = false;
+    for (const item of items) {
+      if (itemIsDir(item)) {
+        const result = await this.measureFolder(item.name);
+        if (!result) {
+          // Stopped, by another calculation or by leaving the folder.
+          if (isSame()) {
+            this.markedSize = undefined;
+            this.showHint();
+          }
+          return;
+        }
+        total += result.bytes;
+        atLeast ||= result.timedOut || result.unreadable > 0;
+      } else {
+        const stat = await statIfExists(folder.append(item.name).uri).catch(
+          () => undefined,
+        );
+        total += stat?.size ?? 0;
+        atLeast ||= !stat;
+      }
+      if (!isSame()) {
+        return;
+      }
+    }
+    this.markedSize = `Σ ${atLeast ? "≥ " : ""}${sizeString(total)}`;
+    this.showHint();
+  }
+
+  /** List the actions on the marked items, or on the selected one if none are or `single`. */
+  async actions(single = false) {
+    if (this.inActions || this.updating || this.choosing) {
+      return;
+    }
+    if (!single && !this.searching && this.marked.size > 0) {
+      await this.markedActions();
       return;
     }
     this.search = undefined;
@@ -2234,6 +2434,10 @@ class FileBrowser {
     if (this.inActions || this.updating || this.choosing) {
       return;
     }
+    if (this.marked.size > 0 && canUseNodeFs(this.path.uri)) {
+      await this.measureMarked();
+      return;
+    }
     const item = this.current.activeItems[0];
     if (!item || item.action !== undefined || !itemIsDir(item)) {
       vscode.window.showInformationMessage(
@@ -2257,8 +2461,14 @@ class FileBrowser {
     }
   }
 
-  /** Add up the size of `name` in the current folder. `list` lists the folder first. */
-  private async measureFolder(name: string, list?: () => Promise<void>) {
+  /**
+   * Add up the size of `name` in the current folder. `list` lists the folder first. Resolves to
+   * undefined when it was stopped.
+   */
+  private async measureFolder(
+    name: string,
+    list?: () => Promise<void>,
+  ): Promise<FolderSize | undefined> {
     const parent = this.path.clone();
     const folder = parent.append(name).fsPath;
     const previous = this.sizingFolder;
@@ -2289,7 +2499,7 @@ class FileBrowser {
         !(this.path.equals(parent) || this.folderPath().equals(parent)),
     );
     if (this.disposed || this.sizeJob !== job) {
-      return;
+      return undefined;
     }
     this.sizingFolder = undefined;
     if (result.cancelled) {
@@ -2312,6 +2522,7 @@ class FileBrowser {
       );
     }
     this.refreshFolderSize(name, folder, parent);
+    return result.cancelled ? undefined : result;
   }
 
   /** Show the stored folder size on the item without listing the folder again. */
@@ -2325,30 +2536,44 @@ class FileBrowser {
   }
 
   /** Move to the trash. Where there is none, such as over SSH, ask before deleting for good. */
-  private async deleteItem(uri: Uri, what: string, recursive: boolean) {
-    try {
-      await vscode.workspace.fs.delete(uri, { recursive, useTrash: true });
-      return;
-    } catch (error) {
-      const forever = `$(warning) Delete the ${what} permanently`;
+  private async deleteItems(
+    items: { uri: Uri; what: string; recursive: boolean }[],
+  ) {
+    const left: typeof items = [];
+    let reason = "";
+    for (const item of items) {
+      const { uri, recursive } = item;
+      try {
+        await vscode.workspace.fs.delete(uri, { recursive, useTrash: true });
+      } catch (error) {
+        left.push(item);
+        reason ||= errorMessage(error);
+      }
+    }
+    if (left.length > 0) {
+      const what =
+        left.length === 1 ? `the ${left[0].what}` : countItems(left.length);
+      const them = left.length === 1 ? "it" : "them";
+      const forever = `$(warning) Delete ${what} permanently`;
       const result = await vscode.window.showQuickPick(
         ["$(close) Cancel", forever],
         {
-          title:
-            "Can't move it to the trash. Delete it permanently? This can't be undone.",
-          placeHolder: errorMessage(error),
+          title: `Can't move ${them} to the trash. Delete ${them} permanently? This can't be undone.`,
+          placeHolder: reason,
         },
       );
       if (result !== forever) {
         return;
       }
     }
-    try {
-      await vscode.workspace.fs.delete(uri, { recursive, useTrash: false });
-    } catch (error) {
-      vscode.window.showErrorMessage(
-        `Failed to delete ${what}: ${errorMessage(error)}`,
-      );
+    for (const { uri, what, recursive } of left) {
+      try {
+        await vscode.workspace.fs.delete(uri, { recursive, useTrash: false });
+      } catch (error) {
+        vscode.window.showErrorMessage(
+          `Failed to delete ${what}: ${errorMessage(error)}`,
+        );
+      }
     }
   }
 
@@ -2397,7 +2622,7 @@ class FileBrowser {
     });
     const isDirectory =
       !!stat && (stat.type & FileType.Directory) === FileType.Directory;
-    this.transfer = { source, name, isDirectory, move };
+    this.transfer = { items: [{ source, name, isDirectory, move }], move };
     this.inActions = false;
     this.file = None;
     await this.update();
@@ -2437,13 +2662,32 @@ class FileBrowser {
     await vscode.commands.executeCommand("revealFileInOS", uri);
   }
 
-  private async finishTransfer(transfer: Transfer) {
+  /** Copy or move into the listed folder. What fails can still go to another one. */
+  private async finishTransfer({
+    items,
+    move,
+  }: {
+    items: Transfer[];
+    move: boolean;
+  }) {
     this.keepAlive = true;
     this.hide();
-    const name = await runTransfer(transfer, this.path.uri);
-    if (name !== undefined) {
-      this.transfer = undefined;
-      this.file = Some(name);
+    const left: Transfer[] = [];
+    let first: string | undefined;
+    for (const [i, item] of items.entries()) {
+      const name = await runTransfer(item, this.path.uri, items.length > 1);
+      if (name === STOP) {
+        left.push(...items.slice(i));
+        break;
+      } else if (name === undefined) {
+        left.push(item);
+      } else if (name !== SKIP) {
+        first ??= name;
+      }
+    }
+    this.transfer = left.length > 0 ? { items: left, move } : undefined;
+    if (first !== undefined) {
+      this.file = Some(first);
     }
     this.show();
     this.keepAlive = false;
@@ -2612,7 +2856,9 @@ class FileBrowser {
           {},
         );
         if (result === goAhead) {
-          await this.deleteItem(uri, `${fileType} "${fileName}"`, isDir);
+          await this.deleteItems([
+            { uri, what: `${fileType} "${fileName}"`, recursive: isDir },
+          ]);
         }
         this.show();
         this.keepAlive = false;
@@ -2820,6 +3066,7 @@ export function activate(context: vscode.ExtensionContext) {
   register("calculateFolderSize", () =>
     active.ifSome((active) => active.calculateSelectedSize()),
   );
+  register("toggleMark", () => active.ifSome((active) => active.toggleMark()));
   register("changeSort", () => active.ifSome((active) => active.changeSort()));
   register("toggleDotfiles", () =>
     active.ifSome((active) => active.toggleDotfiles()),

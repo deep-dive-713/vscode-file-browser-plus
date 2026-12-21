@@ -3,6 +3,7 @@ import {
   QuickInputButton,
   FileType,
   Position,
+  ThemeColor,
   ThemeIcon,
   Uri,
 } from "vscode";
@@ -24,6 +25,13 @@ export const itemActionsButton: QuickInputButton = {
   iconPath: new ThemeIcon("ellipsis"),
   tooltip: "Actions (Ctrl + A)",
 };
+
+export const markButton: QuickInputButton = {
+  iconPath: new ThemeIcon("check"),
+  tooltip: "Mark or unmark (Ctrl + M)",
+};
+
+const MARKED_ICON = new ThemeIcon("check", new ThemeColor("charts.green"));
 
 export class FileItem implements QuickPickItem {
   name: string;
@@ -67,8 +75,8 @@ export class FileItem implements QuickPickItem {
     this.iconPath = iconPath;
     this.resourceUri = resourceUri;
     this.buttons = itemIsDir(this)
-      ? [itemActionsButton]
-      : [openToSideButton, itemActionsButton];
+      ? [markButton, itemActionsButton]
+      : [openToSideButton, markButton, itemActionsButton];
   }
 }
 
@@ -88,6 +96,24 @@ export function describe(item: FileItem, text: string, padding = "") {
     item.description = NO_DESCRIPTION;
     item.detail = `…${rest}${text && "   "}${text}`;
   }
+}
+
+/** Show a check instead of the icon, or the icon again. */
+export function showMark(item: FileItem, marked: boolean, folder: Uri) {
+  if (item.fileType === undefined) {
+    return;
+  }
+  const icon = iconOf(Uri.joinPath(folder, item.name), item.fileType);
+  if (icon.prefix) {
+    const prefix = marked ? "$(check) " : icon.prefix;
+    const change = (label: string) =>
+      label.replace(/^\$\([^)]*\) /, () => prefix);
+    item.label = change(item.label);
+    item.plainLabel = item.plainLabel && change(item.plainLabel);
+    return;
+  }
+  item.iconPath = marked ? MARKED_ICON : icon.iconPath;
+  item.resourceUri = marked ? undefined : icon.resourceUri;
 }
 
 /** The columns of the description. */

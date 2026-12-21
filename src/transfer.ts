@@ -11,14 +11,20 @@ export interface Transfer {
   move: boolean;
 }
 
+/** What the user chose for one of several items instead of a name: leave it, or stop. */
+export const SKIP = Symbol("skip");
+export const STOP = Symbol("stop");
+
 /**
  * Copy or move the item into `folder`, asking what to do when the name is taken. Returns its
- * name there, or undefined when it was cancelled or failed (after a message).
+ * name there, or undefined when it was cancelled or failed (after a message). If it is one of
+ * `several`, the user can also skip it or stop.
  */
 export async function runTransfer(
   transfer: Transfer,
   folder: Uri,
-): Promise<string | undefined> {
+  several = false,
+): Promise<string | typeof SKIP | typeof STOP | undefined> {
   const { source, move, isDirectory: isFolder } = transfer;
   const verb = move ? "move" : "copy";
   const from = await location(source);
@@ -43,9 +49,15 @@ export async function runTransfer(
     const overwrite = (await isDirectory(target))
       ? "$(warning) Overwrite: replace the existing folder and everything in it"
       : "$(warning) Overwrite the existing file";
-    const cancel = "$(close) Cancel";
+    const skip = "$(debug-step-over) Skip this one";
+    const cancel = several ? "$(close) Stop here" : "$(close) Cancel";
     const choice = await vscode.window.showQuickPick(
-      canReplace ? [rename, overwrite, cancel] : [rename, cancel],
+      [
+        rename,
+        ...(canReplace ? [overwrite] : []),
+        ...(several ? [skip] : []),
+        cancel,
+      ],
       { title: `"${name}" already exists in ${folder.fsPath}` },
     );
     if (choice === overwrite) {
@@ -53,12 +65,14 @@ export async function runTransfer(
     } else if (choice === rename) {
       const newName = await askName(folder, name, isFolder);
       if (newName === undefined) {
-        return undefined;
+        return several ? STOP : undefined;
       }
       name = newName;
       target = Uri.joinPath(folder, name);
+    } else if (choice === skip) {
+      return SKIP;
     } else {
-      return undefined;
+      return several ? STOP : undefined;
     }
   }
 

@@ -240,6 +240,11 @@
         "enablement": "inFileBrowserPlus"
       },
       {
+        "command": "file-browser-plus.toggleMark",
+        "title": "File Browser Plus: Mark or Unmark",
+        "enablement": "inFileBrowserPlus"
+      },
+      {
         "command": "file-browser-plus.changeSort",
         "title": "File Browser Plus: Change Sort Order",
         "enablement": "inFileBrowserPlus"
@@ -348,6 +353,11 @@
       {
         "key": "ctrl+u",
         "command": "file-browser-plus.calculateFolderSize",
+        "when": "inFileBrowserPlus"
+      },
+      {
+        "key": "ctrl+m",
+        "command": "file-browser-plus.toggleMark",
         "when": "inFileBrowserPlus"
       },
       {
