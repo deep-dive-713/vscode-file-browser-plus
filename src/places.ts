@@ -148,7 +148,7 @@ export function choosePlace(
   const keys = keyHint(
     "Enter: open",
     "Delete: remove from this list",
-    "To add a bookmark: Ctrl+A on a file or folder",
+    "To add a bookmark: Ctrl + A on a file or folder",
   );
   picker.placeholder = showKeys(picker, keys) ? text : keys;
   picker.matchOnDescription = true;
@@ -254,7 +254,7 @@ async function removePlace(name: string, onUndo: () => void) {
 export async function addPlace(target: Path) {
   const known = places();
   const name = await vscode.window.showInputBox({
-    prompt: `Bookmark name for ${target.fsPath}. Open it with Ctrl+B, or by typing the name and a /.`,
+    prompt: `Bookmark name for ${target.fsPath}. Open it with Ctrl + B, or by typing the name and a /.`,
     validateInput: (value) => {
       const text = value.trim();
       if (["", "~", ".", ".."].includes(text) || /[\\/]/.test(text)) {

@@ -8,26 +8,21 @@ import {
 } from "vscode";
 import { Action } from "./action";
 import { alignColumns } from "./columns";
+import { dateFormatter } from "./dates";
 import { config, ConfigItem } from "./extension";
 import { iconOf } from "./icons";
 import { ownerName } from "./owners";
-import {
-  EntryDetails,
-  isWindows,
-  modeString,
-  sizeString,
-  timeString,
-} from "./stat";
+import { EntryDetails, isWindows, modeString, sizeString } from "./stat";
 
 export const openToSideButton: QuickInputButton = {
   iconPath: new ThemeIcon("split-horizontal"),
-  tooltip: "Open to the side (Ctrl+Enter)",
+  tooltip: "Open to the side (Ctrl + Enter)",
 };
 
 /** For the mouse, as a click on an item opens it instead of selecting it. */
 export const itemActionsButton: QuickInputButton = {
   iconPath: new ThemeIcon("ellipsis"),
-  tooltip: "Actions (Ctrl+A)",
+  tooltip: "Actions (Ctrl + A)",
 };
 
 export class FileItem implements QuickPickItem {
@@ -75,7 +70,7 @@ export class FileItem implements QuickPickItem {
 }
 
 /** The columns of the description. */
-function cells(item: FileItem): string[] {
+function cells(item: FileItem, date: (time: number) => string): string[] {
   const d = item.details;
   const owned =
     d && ownersWanted() && d.uid !== undefined && d.gid !== undefined;
@@ -96,7 +91,7 @@ function cells(item: FileItem): string[] {
       ? sizeString(d.size)
       : "",
     config(ConfigItem.ShowModified) && d?.modified !== undefined
-      ? timeString(d.modified)
+      ? date(d.modified)
       : "",
     notes.filter((note) => note).join("  "),
   ];
@@ -110,7 +105,11 @@ export const NO_DESCRIPTION = " ";
 /** Build the `description` of all items of a folder, with the details in columns. */
 export function updateDescriptions(items: FileItem[]) {
   const files = items.filter((item) => item.action === undefined);
-  const rows = files.map((item) => ({ name: item.name, cells: cells(item) }));
+  const date = dateFormatter();
+  const rows = files.map((item) => ({
+    name: item.name,
+    cells: cells(item, date),
+  }));
   alignColumns(rows, SIZE_COLUMN).forEach((text, i) => {
     files[i].description = text || NO_DESCRIPTION;
   });

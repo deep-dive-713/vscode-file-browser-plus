@@ -130,22 +130,6 @@ export function sizeString(size: number): string {
   return `${value < 10 ? value.toFixed(1) : Math.round(value)}${units[unit]}`;
 }
 
-const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
-const HALF_YEAR = (365.25 / 2) * 24 * 60 * 60 * 1000;
-
-/** The time as in `ls -l`: `Dec 21 10:30`, or `Dec 21 2025` if it is not in the last half year. */
-export function timeString(time: number, now = Date.now()): string {
-  const date = new Date(time);
-  const two = (value: number, fill: string) => String(value).padStart(2, fill);
-  // U+2007 is as wide as a digit.
-  const day = `${MONTHS[date.getMonth()]} ${two(date.getDate(), "\u2007")}`;
-  // A clock that is a little ahead, on a file server, is no reason to show the year.
-  const isRecent = time > now - HALF_YEAR && time < now + 60 * 60 * 1000;
-  return isRecent
-    ? `${day} ${two(date.getHours(), "0")}:${two(date.getMinutes(), "0")}`
-    : `${day} ${date.getFullYear()}`;
-}
-
 /**
  * Parse a `chmod` mode: either octal (`644`, `0755`, `4755`) or symbolic (`u+x`, `go-w`,
  * `a=rX`, several clauses separated by commas). Returns the new permission bits, or an error

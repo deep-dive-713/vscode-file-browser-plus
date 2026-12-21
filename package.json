@@ -126,8 +126,13 @@
           "type": "boolean",
           "default": true
         },
+        "file-browser-plus.dateFormat": {
+          "markdownDescription": "How to write the dates of `#file-browser-plus.showModified#`. `Ctrl + D` in the list shows examples to choose from. `auto` is like `ls -l`: `Dec 21 10:30`, or `Dec 21 2025` when older than half a year. Otherwise use `yyyy`, `yy`, `MMM`, `MM`, `M`, `dd`, `d`, `HH`, `H` (24 hours), `hh`, `h`, `a` (AM/PM), `mm` (minutes) and `ss`, such as `yyyy-MM-dd HH:mm:ss`. Put other words in single quotes.",
+          "type": "string",
+          "default": "auto"
+        },
         "file-browser-plus.sortBy": {
-          "markdownDescription": "How to sort at first. `Ctrl+S` in the list changes it until the window is closed.",
+          "markdownDescription": "How to sort at first. `Ctrl + S` in the list changes it until the window is closed.",
           "type": "string",
           "enum": [
             "name",
@@ -142,7 +147,7 @@
           "default": "name"
         },
         "file-browser-plus.previewFiles": {
-          "markdownDescription": "Show the selected file in the editor while the list is open. `Ctrl+P` in the list turns it on or off until the window is closed.",
+          "markdownDescription": "Show the selected file in the editor while the list is open. `Ctrl + P` in the list turns it on or off until the window is closed.",
           "type": "boolean",
           "default": false
         },
@@ -224,6 +229,10 @@
         "command": "file-browser-plus.saveNewFile",
         "title": "File Browser Plus: Save New File…",
         "icon": "$(save-as)"
+      },
+      {
+        "command": "file-browser-plus.changeDateFormat",
+        "title": "File Browser Plus: Change Date Format"
       },
       {
         "command": "file-browser-plus.changeSort",
@@ -325,6 +334,11 @@
         "mac": "cmd+shift+s",
         "command": "file-browser-plus.saveNewFile",
         "when": "editorTextFocus && resourceScheme == untitled && !notebookType"
+      },
+      {
+        "key": "ctrl+d",
+        "command": "file-browser-plus.changeDateFormat",
+        "when": "inFileBrowserPlus"
       },
       {
         "key": "ctrl+s",

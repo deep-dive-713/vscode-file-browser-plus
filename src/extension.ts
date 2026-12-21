@@ -12,6 +12,7 @@ import * as OS from "os";
 import * as OSPath from "path";
 
 import { Result, None, Option, Some } from "@bodil/opt";
+import { chooseDateFormat } from "./dates";
 import { Key, chooseKey, closeKeyList, keyHint, showKeys } from "./hint";
 import { loadCharWidths } from "./measure";
 import { Path, endsWithPathSeparator, isPartOfNetworkPath } from "./path";
@@ -84,6 +85,7 @@ export enum ConfigItem {
   ShowOwner = "showOwner",
   ShowSize = "showSize",
   ShowModified = "showModified",
+  DateFormat = "dateFormat",
   SortBy = "sortBy",
   PreviewFiles = "previewFiles",
   RecentMaxItems = "recentMaxItems",
@@ -259,11 +261,11 @@ class FileBrowser {
 
   keysButton: QuickInputButton = {
     iconPath: new ThemeIcon("keyboard"),
-    tooltip: "Show keys (Ctrl+H)",
+    tooltip: "Show keys (Ctrl + H)",
   };
   actionsButton: QuickInputButton = {
     iconPath: new ThemeIcon("ellipsis"),
-    tooltip: "Actions on the selected item (Ctrl+A)",
+    tooltip: "Actions on the selected item (Ctrl + A)",
   };
   newFolderButton: QuickInputButton = {
     iconPath: new ThemeIcon("new-folder"),
@@ -271,23 +273,23 @@ class FileBrowser {
   };
   searchButton: QuickInputButton = {
     iconPath: new ThemeIcon("list-tree"),
-    tooltip: "Search subfolders too: on/off (Ctrl+F)",
+    tooltip: "Search subfolders too: on/off (Ctrl + F)",
   };
   contentsButton: QuickInputButton = {
     iconPath: new ThemeIcon("search"),
-    tooltip: "Search text in files: on/off (Ctrl+G)",
+    tooltip: "Search text in files: on/off (Ctrl + G)",
   };
   sortButton: QuickInputButton = {
     iconPath: new ThemeIcon("sort-precedence"),
-    tooltip: "Sort by name, newest or largest (Ctrl+S)",
+    tooltip: "Sort by name, newest or largest (Ctrl + S)",
   };
   previewButton: QuickInputButton = {
     iconPath: new ThemeIcon("eye"),
-    tooltip: "Preview the selected file: on/off (Ctrl+P)",
+    tooltip: "Preview the selected file: on/off (Ctrl + P)",
   };
   placesButton: QuickInputButton = {
     iconPath: new ThemeIcon("bookmark"),
-    tooltip: "Bookmarks and recent files (Ctrl+B)",
+    tooltip: "Bookmarks and recent files (Ctrl + B)",
   };
   stepOutButton: QuickInputButton = {
     iconPath: new ThemeIcon("arrow-left"),
@@ -415,13 +417,13 @@ class FileBrowser {
       return keyHint("Enter: run", "←: back to the list");
     }
     if (this.saving) {
-      return "Go to a folder with ←/→ or Ctrl+B, then type a file name and press Enter";
+      return "Go to a folder with ←/→ or Ctrl + B, then type a file name and press Enter";
     }
     if (this.comparing) {
-      return "Go to the other file with ←/→ or Ctrl+B, and press Enter on it";
+      return "Go to the other file with ←/→ or Ctrl + B, and press Enter on it";
     }
     if (this.choosing) {
-      return `Go to a folder with ←/→ or Ctrl+B, then choose "${this.choosing.verb} … here"`;
+      return `Go to a folder with ←/→ or Ctrl + B, then choose "${this.choosing.verb} … here"`;
     }
     const order =
       canUseNodeFs(this.path.uri) && !this.searching ? sortOrder() : "name";
@@ -435,7 +437,7 @@ class FileBrowser {
       previewWanted() ? "Preview on" : "",
       dotfilesHidden ? "Dotfiles hidden" : "",
     ];
-    return keyHint(...states.filter((state) => state), "Ctrl+H: show keys");
+    return keyHint(...states.filter((state) => state), "Ctrl + H: show keys");
   }
 
   /** Show the hint below the input, or inside it in versions of VS Code that can't. */
@@ -466,22 +468,22 @@ class FileBrowser {
       run: () => this.stepIn(),
     };
     const back = {
-      key: isMac ? "Ctrl+-" : "Alt+←",
+      key: isMac ? "Ctrl + -" : "Alt + ←",
       does: "Back to the folder before",
       run: () => this.goBack(),
     };
     const forward = {
-      key: isMac ? "Ctrl+Shift+-" : "Alt+→",
+      key: isMac ? "Ctrl + Shift + -" : "Alt + →",
       does: "Forward again",
       run: () => this.goForward(),
     };
     const bookmarks = {
-      key: "Ctrl+B",
+      key: "Ctrl + B",
       does: "Bookmarks and recent files",
       run: () => this.showPlaces(),
     };
     const sort = {
-      key: "Ctrl+S",
+      key: "Ctrl + S",
       does: "Sort by name, newest or largest",
       run: () => this.changeSort(),
     };
@@ -490,7 +492,7 @@ class FileBrowser {
     }
     return [
       {
-        key: "Ctrl+F",
+        key: "Ctrl + F",
         does:
           this.search === "names"
             ? "Search this folder only"
@@ -498,7 +500,7 @@ class FileBrowser {
         run: () => this.toggleSearch(),
       },
       {
-        key: "Ctrl+G",
+        key: "Ctrl + G",
         does:
           this.search === "contents"
             ? "Stop searching in files"
@@ -506,29 +508,34 @@ class FileBrowser {
         run: () => this.toggleContents(),
       },
       {
-        key: "Ctrl+A",
+        key: "Ctrl + A",
         does: "Actions (copy, rename, delete…)",
         run: () => this.actions(),
       },
       ...(this.searching ? [] : [sort]),
       {
-        key: "Ctrl+Enter",
+        key: "Ctrl + Enter",
         does: "Open the file to the side",
         run: () => this.openActiveToSide(),
       },
       {
-        key: "Ctrl+P",
+        key: "Ctrl + P",
         does: previewWanted()
           ? "Stop previewing files"
           : "Preview the selected file",
         run: () => this.togglePreview(),
       },
       {
-        key: "Ctrl+.",
+        key: "Ctrl + .",
         does: dotfilesHidden
           ? "Show dotfiles"
           : "Hide dotfiles (names starting with .)",
         run: () => this.toggleDotfiles(),
+      },
+      {
+        key: "Ctrl + D",
+        does: "Change the date format",
+        run: () => this.changeDateFormat(),
       },
       bookmarks,
       up,
@@ -1180,6 +1187,24 @@ class FileBrowser {
     await this.update(true);
     if (this.current.value === "" && !this.updating) {
       this.current.activeItems = this.items.slice(0, 1);
+    }
+  }
+
+  /** Let the user choose how dates are shown, and show the list again with them. */
+  async changeDateFormat() {
+    if (this.inActions || this.updating) {
+      return;
+    }
+    const selected = this.current.activeItems;
+    this.keepAlive = true;
+    this.hide();
+    try {
+      await chooseDateFormat();
+    } finally {
+      if (this.items.some((item) => item.details)) {
+        updateDescriptions(this.items);
+      }
+      this.showAgain(selected);
     }
   }
 
@@ -2706,6 +2731,12 @@ export function activate(context: vscode.ExtensionContext) {
   );
   register("searchContents", () =>
     active.ifSome((active) => active.toggleContents()),
+  );
+  register("changeDateFormat", () =>
+    active.match(
+      (active) => active.changeDateFormat(),
+      () => chooseDateFormat(),
+    ),
   );
   register("changeSort", () => active.ifSome((active) => active.changeSort()));
   register("toggleDotfiles", () =>

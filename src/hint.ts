@@ -57,7 +57,7 @@ export function chooseKey(keys: Key[]): Promise<Key | undefined> {
   picker.title = "Keys";
   picker.buttons = [vscode.QuickInputButtons.Back];
   picker.onDidTriggerButton(() => picker.hide());
-  const hint = keyHint("Enter: run", "Esc or Ctrl+H: back to the files");
+  const hint = keyHint("Enter: run", "Esc or Ctrl + H: back to the files");
   if (!showKeys(picker, hint)) {
     picker.placeholder = hint;
   }
