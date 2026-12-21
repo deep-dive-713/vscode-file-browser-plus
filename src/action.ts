@@ -26,6 +26,8 @@ export enum Action {
   CancelTransfer,
   AddPlace,
   GoToPlace,
+  CurrentFolder,
+  ParentFolder,
 }
 
 export function action(label: string, action: Action, name: string = "") {

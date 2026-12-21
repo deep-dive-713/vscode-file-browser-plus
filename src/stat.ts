@@ -206,6 +206,39 @@ export interface FolderSize {
   cancelled: boolean;
 }
 
+/** The names of the folders in `folder`, and the size of the files that are directly in it. */
+export async function shallowSize(
+  folder: string,
+): Promise<{ folders: string[]; size: FolderSize }> {
+  const size: FolderSize = {
+    bytes: 0,
+    files: 0,
+    unreadable: 0,
+    timedOut: false,
+    cancelled: false,
+  };
+  const entries = await FS.promises.readdir(folder, { withFileTypes: true });
+  await Promise.all(
+    entries
+      .filter((entry) => entry.isFile())
+      .map(async ({ name }) => {
+        try {
+          const st = await FS.promises.lstat(OSPath.join(folder, name));
+          size.bytes += st.size;
+          size.files++;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+            size.unreadable++;
+          }
+        }
+      }),
+  );
+  const folders = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
+  return { folders, size };
+}
+
 /**
  * Add up the sizes of all files under `root`. Symbolic links are not followed.
  * Stops when `isCancelled()` becomes true or `timeLimitMs` passes.

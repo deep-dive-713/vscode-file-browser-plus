@@ -29,6 +29,8 @@ import {
   detailsWanted,
   fileRecordCompare,
   itemActionsButton,
+  dotItem,
+  isDot,
   itemIsDir,
   nextSortOrder,
   markButton,
@@ -79,6 +81,7 @@ import {
   countTree,
   FolderSize,
   folderSize,
+  shallowSize,
   isWindows,
   modeString,
   octalString,
@@ -112,6 +115,22 @@ export enum ConfigItem {
 
 export function config<A>(item: ConfigItem): A | undefined {
   return vscode.workspace.getConfiguration("file-browser-plus").get(item);
+}
+
+/** For example `Σ ≥ 1.2G (3,456+ files, stopped after 10s)`. */
+function sizeText(size: FolderSize, timeNote: string): string {
+  const { bytes, files, unreadable, timedOut } = size;
+  const notes = [
+    `${files.toLocaleString("en-US")}${timedOut ? "+" : ""} file${files === 1 && !timedOut ? "" : "s"}`,
+  ];
+  if (unreadable > 0) {
+    notes.push(`${unreadable.toLocaleString("en-US")} unreadable`);
+  }
+  if (timedOut) {
+    notes.push(timeNote);
+  }
+  const atLeast = timedOut || unreadable > 0 ? "≥ " : "";
+  return `Σ ${atLeast}${sizeString(bytes)} (${notes.join(", ")})`;
 }
 
 /** What a permission change applies to. */
@@ -265,6 +284,8 @@ class FileBrowser {
   /** The names of the marked items of the listed folder. */
   private marked = new Set<string>();
   private markedIn?: Path;
+  /** While the actions of `.` or `..` are shown: the folder and the item to go back to. */
+  private returnTo?: { path: Path; name: string };
   /** The size of all marked items, or that it is being calculated. */
   private markedSize?: string;
   /** The file to compare with the one that the user chooses next. */
@@ -443,6 +464,9 @@ class FileBrowser {
     if (!this.inActions) {
       return this.path;
     }
+    if (this.returnTo) {
+      return this.returnTo.path;
+    }
     const parent = this.path.clone();
     parent.pop();
     return parent;
@@ -588,7 +612,7 @@ class FileBrowser {
       },
       {
         key: "Ctrl + U",
-        does: "Calculate the size of the selected folder",
+        does: "Calculate the size of the selected folder (on . all folders here)",
         run: () => this.calculateSelectedSize(),
       },
       bookmarks,
@@ -658,6 +682,7 @@ class FileBrowser {
     this.current.busy = true;
     this.current.title = this.title();
     if (!this.inActions) {
+      this.returnTo = undefined;
       if (this.searching || this.choosing) {
         this.unmarkAll();
       }
@@ -786,6 +811,9 @@ class FileBrowser {
           Action.NewFolderHere,
         ),
       );
+      if (this.returnTo) {
+        this.items = this.dotActions(this.items, this.returnTo.name);
+      }
       this.current.items = this.items;
     } else if (
       stat &&
@@ -874,13 +902,79 @@ class FileBrowser {
         action("$(close) Cancel", Action.CancelTransfer),
       );
     }
+    if (!this.comparing && !this.saving && !this.transfer) {
+      const size = this.folderSizes.get(path.fsPath);
+      items.unshift(dotItem(".", path.uri, size));
+    }
+    if (!path.atTop()) {
+      const first = items.findIndex(
+        (item) => item.action === undefined || isDot(item),
+      );
+      const at = first < 0 ? items.length : first;
+      const isAfterDot = first >= 0 && isDot(items[first]);
+      items.splice(
+        at + (isAfterDot ? 1 : 0),
+        0,
+        dotItem("..", path.parent().uri),
+      );
+    }
     this.items = items;
     this.listed = path;
     this.watch(path);
     this.current.items = items;
-    this.current.activeItems = items.filter(
-      (item) => item.action === undefined && this.file.value === item.name,
+    const selected = items.filter(
+      (item) =>
+        (item.action === undefined || isDot(item)) &&
+        this.file.value === item.name,
     );
+    this.current.activeItems =
+      selected.length > 0 || this.choosing ? selected : this.firstItem();
+  }
+
+  /** The first file or folder, which is selected instead of `.` when nothing else is. */
+  private firstItem(): FileItem[] {
+    const first = this.items.find((item) => item.action === undefined);
+    return first ? [first] : [];
+  }
+
+  /**
+   * Of the actions on a folder, those for `.` or `..`. None that would copy, move or remove it,
+   * as the user may take it for something in the list.
+   */
+  private dotActions(items: FileItem[], name: string): FileItem[] {
+    const without = [
+      Action.CopyTo,
+      Action.MoveTo,
+      Action.Duplicate,
+      Action.RenameFile,
+      Action.DeleteFile,
+      Action.NewFile,
+      Action.NewFolderHere,
+      ...(name === ".." ? [Action.FolderSize] : []),
+    ];
+    return [
+      ...items.filter((item) => !without.includes(item.action!)),
+      ...(name === "."
+        ? [
+            action("$(new-file) New file in this folder", Action.NewFile),
+            action(
+              "$(new-folder) New folder in this folder",
+              Action.NewFolderHere,
+            ),
+          ]
+        : []),
+    ];
+  }
+
+  /** Go back from the actions to the list, with the same item selected. */
+  private leaveActions() {
+    if (this.returnTo) {
+      this.path = this.returnTo.path.clone();
+      this.file = Some(this.returnTo.name);
+    } else {
+      this.file = this.path.pop();
+    }
+    this.inActions = false;
   }
 
   /** List the folder again soon when something in it changes, unless another one is listed. */
@@ -914,7 +1008,9 @@ class FileBrowser {
     }
     const active = this.current.activeItems[0];
     this.file =
-      active && active.action === undefined ? Some(active.name) : this.file;
+      active && (active.action === undefined || isDot(active))
+        ? Some(active.name)
+        : this.file;
     await this.update(true, true);
     const same =
       active && this.current.items.find((item) => item.name === active.name);
@@ -1243,7 +1339,7 @@ class FileBrowser {
     this.file = None;
     await this.update(true);
     if (this.current.value === "" && !this.updating) {
-      this.current.activeItems = this.items.slice(0, 1);
+      this.current.activeItems = this.firstItem();
     }
   }
 
@@ -1447,7 +1543,11 @@ class FileBrowser {
                 item.action === Action.GoToPlace && item.name.startsWith(value),
             ) ??
             shown.find((item) => item.action === Action.NewFile));
-      this.current.activeItems = selected ? [selected] : [];
+      this.current.activeItems = selected
+        ? [selected]
+        : value === "" && !this.choosing
+          ? this.firstItem()
+          : [];
     }
   }
 
@@ -1812,6 +1912,11 @@ class FileBrowser {
   }
 
   async stepOut() {
+    if (this.inActions && this.returnTo) {
+      this.leaveActions();
+      await this.update();
+      return;
+    }
     this.inActions = false;
     if (!this.path.atTop()) {
       this.rememberSelection();
@@ -1980,7 +2085,12 @@ class FileBrowser {
     await this.activeItem().match(
       async (item) => {
         this.inActions = true;
-        this.path.push(item.name);
+        if (isDot(item)) {
+          this.returnTo = { path: this.path.clone(), name: item.name };
+        }
+        if (item.name !== ".") {
+          this.path.push(item.name);
+        }
         this.file = None;
         await this.update();
       },
@@ -2246,8 +2356,7 @@ class FileBrowser {
         `Can't change permissions: ${errorMessage(error)}`,
       );
     }
-    this.file = this.path.pop();
-    this.inActions = false;
+    this.leaveActions();
     this.show();
     this.keepAlive = false;
     await this.update();
@@ -2422,6 +2531,12 @@ class FileBrowser {
    * (`file-browser-plus.folderSizeTimeLimit`) passes.
    */
   async calculateFolderSize() {
+    if (this.returnTo) {
+      this.leaveActions();
+      await this.update();
+      await this.measureListed();
+      return;
+    }
     const name = this.path.pop().getOrElse(() => {
       throw new Error("Can't calculate the size of an empty folder name!");
     });
@@ -2435,12 +2550,22 @@ class FileBrowser {
     if (this.inActions || this.updating || this.choosing) {
       return;
     }
+    const item = this.current.activeItems[0];
+    if (item?.action === Action.ParentFolder) {
+      vscode.window.showInformationMessage(
+        "Go to the parent folder and calculate the size of . there",
+      );
+      return;
+    }
+    if (item?.action === Action.CurrentFolder && canUseNodeFs(this.path.uri)) {
+      await this.measureListed();
+      return;
+    }
     if (this.marked.size > 0 && canUseNodeFs(this.path.uri)) {
       await this.measureMarked();
       return;
     }
-    const item = this.current.activeItems[0];
-    if (!item || item.action !== undefined || !itemIsDir(item)) {
+    if (!item || !(itemIsDir(item) || isDot(item))) {
       vscode.window.showInformationMessage(
         "Select a folder to calculate its size",
       );
@@ -2506,24 +2631,109 @@ class FileBrowser {
     if (result.cancelled) {
       this.folderSizes.delete(folder);
     } else {
-      const { bytes, files, unreadable, timedOut } = result;
-      const notes = [
-        `${files.toLocaleString("en-US")}${timedOut ? "+" : ""} files`,
-      ];
-      if (unreadable > 0) {
-        notes.push(`${unreadable.toLocaleString("en-US")} unreadable`);
-      }
-      if (timedOut) {
-        notes.push(`stopped after ${limitSeconds}s`);
-      }
-      const atLeast = timedOut || unreadable > 0 ? "≥ " : "";
       this.folderSizes.set(
         folder,
-        `Σ ${atLeast}${sizeString(bytes)} (${notes.join(", ")})`,
+        sizeText(result, `stopped after ${limitSeconds}s`),
       );
     }
     this.refreshFolderSize(name, folder, parent);
     return result.cancelled ? undefined : result;
+  }
+
+  /**
+   * Add up the size of the listed folder, one folder in it after another, showing the size of
+   * each. Folders that are hidden from the list count too. The time limit is for each of them.
+   */
+  private async measureListed() {
+    const parent = this.path.clone();
+    const root = parent.fsPath;
+    const previous = this.sizingFolder;
+    if (previous) {
+      this.folderSizes.delete(previous.path);
+    }
+    const job = ++this.sizeJob;
+    this.sizingFolder = { path: root, name: ".", parent };
+    const isStopped = () =>
+      this.disposed ||
+      this.sizeJob !== job ||
+      !(this.path.equals(parent) || this.folderPath().equals(parent));
+    let shown = 0;
+    const show = (text?: string) => {
+      if (text === undefined) {
+        this.folderSizes.delete(root);
+      } else {
+        this.folderSizes.set(root, text);
+      }
+      // Not more often, as `refreshList()` could then undo a move of the selection.
+      const done = !text?.startsWith("$(sync~spin)");
+      if ((done || Date.now() - shown > 700) && this.listed?.equals(parent)) {
+        shown = Date.now();
+        for (const item of this.items) {
+          if (item.action === undefined || item.name === ".") {
+            const path =
+              item.name === "." ? root : OSPath.join(root, item.name);
+            item.extraDescription = this.folderSizes.get(path);
+          }
+        }
+        updateDescriptions(this.items);
+        this.refreshList();
+      }
+    };
+    show("$(sync~spin) calculating size…");
+
+    const limitSeconds = config<number>(ConfigItem.FolderSizeTimeLimit) ?? 10;
+    let total: FolderSize;
+    let stoppedFolders = 0;
+    try {
+      const { folders, size } = await shallowSize(root);
+      total = size;
+      folders.sort((left, right) =>
+        fileRecordCompare(
+          [left, FileType.Directory],
+          [right, FileType.Directory],
+        ),
+      );
+      for (const [i, name] of folders.entries()) {
+        const folder = OSPath.join(root, name);
+        const result = await folderSize(folder, limitSeconds * 1000, isStopped);
+        if (result.cancelled || isStopped()) {
+          break;
+        }
+        this.folderSizes.set(
+          folder,
+          sizeText(result, `stopped after ${limitSeconds}s`),
+        );
+        total.bytes += result.bytes;
+        total.files += result.files;
+        total.unreadable += result.unreadable;
+        total.timedOut ||= result.timedOut;
+        stoppedFolders += result.timedOut ? 1 : 0;
+        show(
+          `$(sync~spin) Σ ${sizeString(total.bytes)} so far (${i + 1} of ${folders.length} folders)`,
+        );
+      }
+    } catch (error) {
+      if (!isStopped()) {
+        this.sizingFolder = undefined;
+        show();
+        vscode.window.showErrorMessage(
+          `Can't calculate the size of "${root}": ${errorMessage(error)}`,
+        );
+        return;
+      }
+    }
+    if (this.disposed || this.sizeJob !== job) {
+      return;
+    }
+    this.sizingFolder = undefined;
+    show(
+      isStopped()
+        ? undefined
+        : sizeText(
+            total!,
+            `${stoppedFolders} folder${stoppedFolders === 1 ? "" : "s"} stopped after ${limitSeconds}s`,
+          ),
+    );
   }
 
   /** Show the stored folder size on the item without listing the folder again. */
@@ -2728,8 +2938,7 @@ class FileBrowser {
     this.keepAlive = true;
     this.hide();
     await addPlace(this.path);
-    this.file = this.path.pop();
-    this.inActions = false;
+    this.leaveActions();
     this.show();
     this.keepAlive = false;
     await this.update();
@@ -2944,6 +3153,15 @@ class FileBrowser {
         this.comparing = undefined;
         this.transfer = undefined;
         await this.update();
+        break;
+      }
+      case Action.CurrentFolder: {
+        this.file = Some(item.name);
+        await this.update();
+        break;
+      }
+      case Action.ParentFolder: {
+        await this.stepOut();
         break;
       }
       case Action.AddPlace: {

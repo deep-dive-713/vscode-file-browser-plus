@@ -84,6 +84,35 @@ export class FileItem implements QuickPickItem {
   }
 }
 
+/** The `.` or `..` at the top of the list, for the folder at `uri`. */
+export function dotItem(name: "." | "..", uri: Uri, size?: string): FileItem {
+  const { prefix, iconPath, resourceUri } = iconOf(uri, FileType.Directory);
+  const item: FileItem = {
+    name,
+    label: prefix + name,
+    iconPath,
+    resourceUri,
+    action: name === "." ? Action.CurrentFolder : Action.ParentFolder,
+    alwaysShow: false,
+    buttons: [itemActionsButton],
+    extraDescription: size,
+  };
+  describeDot(item);
+  return item;
+}
+
+export function isDot(item: FileItem): boolean {
+  return (
+    item.action === Action.CurrentFolder || item.action === Action.ParentFolder
+  );
+}
+
+function describeDot(item: FileItem) {
+  item.description =
+    item.extraDescription ??
+    (item.action === Action.CurrentFolder ? "This folder" : "Parent folder");
+}
+
 /**
  * Show `text` after the name and `padding`. If the name is too long to be seen, VS Code cuts it
  * off, with all that follows, so show the rest of it in a second line.
@@ -164,6 +193,7 @@ export function updateDescriptions(items: FileItem[]) {
   alignColumns(rows, SIZE_COLUMN).forEach(({ padding, text }, i) =>
     describe(files[i], text, padding),
   );
+  items.filter(isDot).forEach(describeDot);
 }
 
 /** Whether to show the owner and the group. Windows has no such ids. */
