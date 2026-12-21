@@ -32,6 +32,7 @@ import {
   itemIsDir,
   nextSortOrder,
   markButton,
+  OPEN_TO_SIDE_KEY,
   openToSideButton,
   showMark,
   ownersWanted,
@@ -562,7 +563,7 @@ class FileBrowser {
           ]),
       ...(this.searching ? [] : [sort]),
       {
-        key: "Ctrl + Enter",
+        key: OPEN_TO_SIDE_KEY,
         does: "Open the file to the side",
         run: () => this.openActiveToSide(),
       },
@@ -574,7 +575,7 @@ class FileBrowser {
         run: () => this.togglePreview(),
       },
       {
-        key: "Ctrl + .",
+        key: "Ctrl + I",
         does: dotfilesHidden
           ? "Show dotfiles"
           : "Hide dotfiles (names starting with .)",

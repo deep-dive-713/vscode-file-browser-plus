@@ -15,9 +15,13 @@ import { iconOf } from "./icons";
 import { ownerName } from "./owners";
 import { EntryDetails, isWindows, modeString, sizeString } from "./stat";
 
+// On a Mac, Ctrl + Enter opens the context menu.
+export const OPEN_TO_SIDE_KEY =
+  process.platform === "darwin" ? "Cmd + Enter" : "Ctrl + Enter";
+
 export const openToSideButton: QuickInputButton = {
   iconPath: new ThemeIcon("split-horizontal"),
-  tooltip: "Open to the side (Ctrl + Enter)",
+  tooltip: `Open to the side (${OPEN_TO_SIDE_KEY})`,
 };
 
 /** For the mouse, as a click on an item opens it instead of selecting it. */

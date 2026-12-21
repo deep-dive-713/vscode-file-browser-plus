@@ -367,11 +367,12 @@
       },
       {
         "key": "ctrl+enter",
+        "mac": "cmd+enter",
         "command": "file-browser-plus.openToSide",
         "when": "inFileBrowserPlus"
       },
       {
-        "key": "ctrl+.",
+        "key": "ctrl+i",
         "command": "file-browser-plus.toggleDotfiles",
         "when": "inFileBrowserPlus"
       },
