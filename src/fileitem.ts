@@ -1,82 +1,105 @@
-import { QuickPickItem, QuickInputButton, FileType, Position, ThemeIcon, Uri } from "vscode";
+import {
+  QuickPickItem,
+  QuickInputButton,
+  FileType,
+  Position,
+  ThemeIcon,
+  Uri,
+} from "vscode";
 import { Action } from "./action";
 import { alignColumns } from "./columns";
 import { config, ConfigItem } from "./extension";
 import { iconOf } from "./icons";
 import { ownerName } from "./owners";
-import { EntryDetails, isWindows, modeString, sizeString, timeString } from "./stat";
+import {
+  EntryDetails,
+  isWindows,
+  modeString,
+  sizeString,
+  timeString,
+} from "./stat";
 
 export const openToSideButton: QuickInputButton = {
-    iconPath: new ThemeIcon("split-horizontal"),
-    tooltip: "Open to the side (Ctrl+Enter)",
+  iconPath: new ThemeIcon("split-horizontal"),
+  tooltip: "Open to the side (Ctrl+Enter)",
 };
 
 /** For the mouse, as a click on an item opens it instead of selecting it. */
 export const itemActionsButton: QuickInputButton = {
-    iconPath: new ThemeIcon("ellipsis"),
-    tooltip: "Actions (Ctrl+A)",
+  iconPath: new ThemeIcon("ellipsis"),
+  tooltip: "Actions (Ctrl+A)",
 };
 
 export class FileItem implements QuickPickItem {
-    name: string;
-    label: string;
-    alwaysShow: boolean;
-    detail?: string;
-    description?: string;
-    iconPath?: ThemeIcon;
-    resourceUri?: Uri;
-    fileType?: FileType;
-    action?: Action;
-    /** For an action on what was typed: run it on the text in the input when chosen. */
-    typed?: boolean;
-    /** For `Action.GoToLine`: the file to open. */
-    target?: string;
-    /** Where to open the file, for a line found in it. */
-    position?: Position;
-    buttons?: QuickInputButton[];
-    details?: EntryDetails;
-    /** Shown after the details when an ignore file matches, e.g. `(in .gitignore)`. */
-    ignoredLabel?: string;
-    /** Shown after the other details, e.g. a computed folder size. */
-    extraDescription?: string;
+  name: string;
+  label: string;
+  alwaysShow: boolean;
+  detail?: string;
+  description?: string;
+  iconPath?: ThemeIcon;
+  resourceUri?: Uri;
+  fileType?: FileType;
+  action?: Action;
+  /** For an action on what was typed: run it on the text in the input when chosen. */
+  typed?: boolean;
+  /** For `Action.GoToLine`: the file to open. */
+  target?: string;
+  /** Where to open the file, for a line found in it. */
+  position?: Position;
+  buttons?: QuickInputButton[];
+  details?: EntryDetails;
+  /** Shown after the details when an ignore file matches, e.g. `(in .gitignore)`. */
+  ignoredLabel?: string;
+  /** Shown after the other details, e.g. a computed folder size. */
+  extraDescription?: string;
 
-    /** The name is relative to `folder`. */
-    constructor(record: [string, FileType], folder: Uri) {
-        const [name, fileType] = record;
-        this.name = name;
-        this.fileType = fileType;
-        this.alwaysShow = config(ConfigItem.HideDotfiles) ? !name.startsWith(".") : true;
-        const { prefix, iconPath, resourceUri } = iconOf(Uri.joinPath(folder, name), fileType);
-        this.label = prefix + name;
-        this.iconPath = iconPath;
-        this.resourceUri = resourceUri;
-        this.buttons = itemIsDir(this)
-            ? [itemActionsButton]
-            : [openToSideButton, itemActionsButton];
-    }
+  /** The name is relative to `folder`. */
+  constructor(record: [string, FileType], folder: Uri) {
+    const [name, fileType] = record;
+    this.name = name;
+    this.fileType = fileType;
+    this.alwaysShow = config(ConfigItem.HideDotfiles)
+      ? !name.startsWith(".")
+      : true;
+    const { prefix, iconPath, resourceUri } = iconOf(
+      Uri.joinPath(folder, name),
+      fileType,
+    );
+    this.label = prefix + name;
+    this.iconPath = iconPath;
+    this.resourceUri = resourceUri;
+    this.buttons = itemIsDir(this)
+      ? [itemActionsButton]
+      : [openToSideButton, itemActionsButton];
+  }
 }
 
 /** The columns of the description. */
 function cells(item: FileItem): string[] {
-    const d = item.details;
-    const owned = d && ownersWanted() && d.uid !== undefined && d.gid !== undefined;
-    const notes = [
-        item.ignoredLabel,
-        config(ConfigItem.ShowLinkTarget) && d?.linkTarget !== undefined && `→ ${d.linkTarget}`,
-        item.extraDescription,
-    ];
-    return [
-        !isWindows && config(ConfigItem.ShowPermissions) && d?.mode !== undefined
-            ? modeString(d.mode)
-            : "",
-        owned ? ownerName("passwd", d.uid!) : "",
-        owned ? ownerName("group", d.gid!) : "",
-        config(ConfigItem.ShowSize) && d && !d.isDirectory && d.size !== undefined
-            ? sizeString(d.size)
-            : "",
-        config(ConfigItem.ShowModified) && d?.modified !== undefined ? timeString(d.modified) : "",
-        notes.filter((note) => note).join("  "),
-    ];
+  const d = item.details;
+  const owned =
+    d && ownersWanted() && d.uid !== undefined && d.gid !== undefined;
+  const notes = [
+    item.ignoredLabel,
+    config(ConfigItem.ShowLinkTarget) &&
+      d?.linkTarget !== undefined &&
+      `→ ${d.linkTarget}`,
+    item.extraDescription,
+  ];
+  return [
+    !isWindows && config(ConfigItem.ShowPermissions) && d?.mode !== undefined
+      ? modeString(d.mode)
+      : "",
+    owned ? ownerName("passwd", d.uid!) : "",
+    owned ? ownerName("group", d.gid!) : "",
+    config(ConfigItem.ShowSize) && d && !d.isDirectory && d.size !== undefined
+      ? sizeString(d.size)
+      : "",
+    config(ConfigItem.ShowModified) && d?.modified !== undefined
+      ? timeString(d.modified)
+      : "",
+    notes.filter((note) => note).join("  "),
+  ];
 }
 
 const SIZE_COLUMN = 3;
@@ -86,33 +109,33 @@ export const NO_DESCRIPTION = " ";
 
 /** Build the `description` of all items of a folder, with the details in columns. */
 export function updateDescriptions(items: FileItem[]) {
-    const files = items.filter((item) => item.action === undefined);
-    const rows = files.map((item) => ({ name: item.name, cells: cells(item) }));
-    alignColumns(rows, SIZE_COLUMN).forEach((text, i) => {
-        files[i].description = text || NO_DESCRIPTION;
-    });
+  const files = items.filter((item) => item.action === undefined);
+  const rows = files.map((item) => ({ name: item.name, cells: cells(item) }));
+  alignColumns(rows, SIZE_COLUMN).forEach((text, i) => {
+    files[i].description = text || NO_DESCRIPTION;
+  });
 }
 
 /** Whether to show the owner and the group. Windows has no such ids. */
 export function ownersWanted(): boolean {
-    return !isWindows && !!config(ConfigItem.ShowOwner);
+  return !isWindows && !!config(ConfigItem.ShowOwner);
 }
 
 /** Whether any of the settings that need `readAllDetails` is on. */
 export function detailsWanted(): boolean {
-    return (
-        (!isWindows && !!config(ConfigItem.ShowPermissions)) ||
-        ownersWanted() ||
-        !!config(ConfigItem.ShowSize) ||
-        !!config(ConfigItem.ShowModified) ||
-        sortOrder() !== "name" ||
-        !!config(ConfigItem.ShowLinkTarget)
-    );
+  return (
+    (!isWindows && !!config(ConfigItem.ShowPermissions)) ||
+    ownersWanted() ||
+    !!config(ConfigItem.ShowSize) ||
+    !!config(ConfigItem.ShowModified) ||
+    sortOrder() !== "name" ||
+    !!config(ConfigItem.ShowLinkTarget)
+  );
 }
 
 /** The name without the folders that it has when subfolders are searched. */
 function baseName(item: FileItem): string {
-    return item.name.slice(item.name.lastIndexOf("/") + 1);
+  return item.name.slice(item.name.lastIndexOf("/") + 1);
 }
 
 /**
@@ -121,40 +144,42 @@ function baseName(item: FileItem): string {
  * name, as in VS Code's own order, and then the shortest path.
  */
 export function bestMatch(
-    items: FileItem[],
-    value: string,
-    preferred: { has(name: string): boolean } = new Set<string>(),
+  items: FileItem[],
+  value: string,
+  preferred: { has(name: string): boolean } = new Set<string>(),
 ): FileItem | undefined {
-    const text = value.toLowerCase();
-    const rank = (item: FileItem) => [
-        preferred.has(item.name) ? 0 : 1,
-        baseName(item).length,
-        item.name.length,
-    ];
-    const isBefore = (left: number[], right: number[]) => {
-        const i = left.findIndex((value, i) => value !== right[i]);
-        return i >= 0 && left[i] < right[i];
-    };
-    const best = (matches: (name: string) => boolean) => {
-        let found: { item: FileItem; rank: number[] } | undefined;
-        for (const item of items) {
-            if (matches(baseName(item).toLowerCase())) {
-                const itemRank = rank(item);
-                if (!found || isBefore(itemRank, found.rank)) {
-                    found = { item, rank: itemRank };
-                }
-            }
+  const text = value.toLowerCase();
+  const rank = (item: FileItem) => [
+    preferred.has(item.name) ? 0 : 1,
+    baseName(item).length,
+    item.name.length,
+  ];
+  const isBefore = (left: number[], right: number[]) => {
+    const i = left.findIndex((value, i) => value !== right[i]);
+    return i >= 0 && left[i] < right[i];
+  };
+  const best = (matches: (name: string) => boolean) => {
+    let found: { item: FileItem; rank: number[] } | undefined;
+    for (const item of items) {
+      if (matches(baseName(item).toLowerCase())) {
+        const itemRank = rank(item);
+        if (!found || isBefore(itemRank, found.rank)) {
+          found = { item, rank: itemRank };
         }
-        return found?.item;
-    };
-    return best((name) => name.startsWith(text)) ?? best((name) => name.includes(text));
+      }
+    }
+    return found?.item;
+  };
+  return (
+    best((name) => name.startsWith(text)) ?? best((name) => name.includes(text))
+  );
 }
 
 export function itemIsDir(item: FileItem): boolean {
-    if (item.fileType === undefined) {
-        return false;
-    }
-    return (item.fileType & FileType.Directory) === FileType.Directory;
+  if (item.fileType === undefined) {
+    return false;
+  }
+  return (item.fileType & FileType.Directory) === FileType.Directory;
 }
 
 const SORT_ORDERS = ["name", "modified", "size"] as const;
@@ -164,12 +189,13 @@ type SortOrder = (typeof SORT_ORDERS)[number];
 let chosenOrder: SortOrder | undefined;
 
 export function sortOrder(): SortOrder {
-    const order = chosenOrder ?? config<SortOrder>(ConfigItem.SortBy);
-    return order && SORT_ORDERS.includes(order) ? order : "name";
+  const order = chosenOrder ?? config<SortOrder>(ConfigItem.SortBy);
+  return order && SORT_ORDERS.includes(order) ? order : "name";
 }
 
 export function nextSortOrder() {
-    chosenOrder = SORT_ORDERS[(SORT_ORDERS.indexOf(sortOrder()) + 1) % SORT_ORDERS.length];
+  chosenOrder =
+    SORT_ORDERS[(SORT_ORDERS.indexOf(sortOrder()) + 1) % SORT_ORDERS.length];
 }
 
 /**
@@ -177,44 +203,52 @@ export function nextSortOrder() {
  * `ls -lt`, and then those whose time or size is not known. Actions stay at the top.
  */
 export function sortItems(items: FileItem[]) {
-    const order = sortOrder();
-    if (order === "name") {
-        return;
+  const order = sortOrder();
+  if (order === "name") {
+    return;
+  }
+  const value = ({ details }: FileItem) =>
+    (order === "modified"
+      ? details?.modified
+      : details?.isDirectory
+        ? -1
+        : details?.size) ?? -1;
+  items.sort((left, right) => {
+    if (left.action !== undefined || right.action !== undefined) {
+      return (
+        Number(left.action === undefined) - Number(right.action === undefined)
+      );
     }
-    const value = ({ details }: FileItem) =>
-        (order === "modified" ? details?.modified : details?.isDirectory ? -1 : details?.size) ??
-        -1;
-    items.sort((left, right) => {
-        if (left.action !== undefined || right.action !== undefined) {
-            return Number(left.action === undefined) - Number(right.action === undefined);
-        }
-        return (
-            value(right) - value(left) ||
-            fileRecordCompare(
-                [left.name, left.fileType ?? FileType.Unknown],
-                [right.name, right.fileType ?? FileType.Unknown],
-            )
-        );
-    });
+    return (
+      value(right) - value(left) ||
+      fileRecordCompare(
+        [left.name, left.fileType ?? FileType.Unknown],
+        [right.name, right.fileType ?? FileType.Unknown],
+      )
+    );
+  });
 }
 
 const collator = new Intl.Collator(undefined, { numeric: true });
 
-export function fileRecordCompare(left: [string, FileType], right: [string, FileType]): -1 | 0 | 1 {
-    const [leftName, leftDir] = [
-        left[0].toLowerCase(),
-        (left[1] & FileType.Directory) === FileType.Directory,
-    ];
-    const [rightName, rightDir] = [
-        right[0].toLowerCase(),
-        (right[1] & FileType.Directory) === FileType.Directory,
-    ];
-    if (leftDir && !rightDir) {
-        return -1;
-    }
-    if (rightDir && !leftDir) {
-        return 1;
-    }
-    const order = collator.compare(leftName, rightName);
-    return order < 0 ? -1 : order > 0 ? 1 : 0;
+export function fileRecordCompare(
+  left: [string, FileType],
+  right: [string, FileType],
+): -1 | 0 | 1 {
+  const [leftName, leftDir] = [
+    left[0].toLowerCase(),
+    (left[1] & FileType.Directory) === FileType.Directory,
+  ];
+  const [rightName, rightDir] = [
+    right[0].toLowerCase(),
+    (right[1] & FileType.Directory) === FileType.Directory,
+  ];
+  if (leftDir && !rightDir) {
+    return -1;
+  }
+  if (rightDir && !leftDir) {
+    return 1;
+  }
+  const order = collator.compare(leftName, rightName);
+  return order < 0 ? -1 : order > 0 ? 1 : 0;
 }

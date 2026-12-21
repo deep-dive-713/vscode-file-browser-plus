@@ -50,142 +50,155 @@ const EMOJI = 0x1f600;
 
 /** The characters to measure: alphabets, punctuation, arrows, kana, and full and half width. */
 export const MEASURED: number[] = [
-    [0x20, 0x7e],
-    [0xa0, 0x52f],
-    [0x2000, 0x206f],
-    [0x2100, 0x22ff],
-    [0x3000, 0x30ff],
-    [0xff00, 0xffef],
-    [IDEOGRAPH, IDEOGRAPH],
-    [HANGUL, HANGUL],
-    [EMOJI, EMOJI],
-].flatMap(([first, last]) => Array.from({ length: last - first + 1 }, (_, i) => first + i));
+  [0x20, 0x7e],
+  [0xa0, 0x52f],
+  [0x2000, 0x206f],
+  [0x2100, 0x22ff],
+  [0x3000, 0x30ff],
+  [0xff00, 0xffef],
+  [IDEOGRAPH, IDEOGRAPH],
+  [HANGUL, HANGUL],
+  [EMOJI, EMOJI],
+].flatMap(([first, last]) =>
+  Array.from({ length: last - first + 1 }, (_, i) => first + i),
+);
 
 export interface FontWidths {
-    /** The widths of the `MEASURED` characters. */
-    chars: number[];
-    /** How much closer together or further apart two ASCII characters are, if they are. */
-    pairs: { [pair: string]: number };
+  /** The widths of the `MEASURED` characters. */
+  chars: number[];
+  /** How much closer together or further apart two ASCII characters are, if they are. */
+  pairs: { [pair: string]: number };
 }
 
 /** The widths in the sizes of the name and of the description. */
 export interface CharWidths {
-    name: FontWidths;
-    description: FontWidths;
+  name: FontWidths;
+  description: FontWidths;
 }
 type Size = keyof CharWidths;
 
 let measured:
-    { [size in Size]: { chars: Map<number, number>; pairs: Map<string, number> } } | undefined;
+  | {
+      [size in Size]: {
+        chars: Map<number, number>;
+        pairs: Map<string, number>;
+      };
+    }
+  | undefined;
 
 export function setCharWidths(widths: CharWidths) {
-    const toMaps = ({ chars, pairs }: FontWidths) => ({
-        chars: new Map(MEASURED.map((code, i) => [code, chars[i]])),
-        pairs: new Map(Object.entries(pairs)),
-    });
-    measured = { name: toMaps(widths.name), description: toMaps(widths.description) };
+  const toMaps = ({ chars, pairs }: FontWidths) => ({
+    chars: new Map(MEASURED.map((code, i) => [code, chars[i]])),
+    pairs: new Map(Object.entries(pairs)),
+  });
+  measured = {
+    name: toMaps(widths.name),
+    description: toMaps(widths.description),
+  };
 }
 
 function charWidth(char: string, size: Size): number {
-    const code = char.codePointAt(0) ?? 0;
-    if (/\p{Mark}|\p{Cf}/u.test(char)) {
-        return 0;
-    }
-    const widths = measured?.[size].chars;
-    const width = widths?.get(code);
-    if (width !== undefined) {
-        return width;
-    }
-    if (/\p{Extended_Pictographic}/u.test(char) && code > 0xffff) {
-        return widths?.get(EMOJI) ?? 1373;
-    }
-    if (code >= 0xac00 && code <= 0xd7a3) {
-        return widths?.get(HANGUL) ?? 920;
-    }
-    if (code >= 0x20 && code < 0x7f) {
-        return ascii[code - 0x20];
-    }
-    if (code >= 0x3041 && code <= 0x30ff && env.language === "ja") {
-        return kana[code - 0x3041];
-    }
-    if (char === HAIR_SPACE) {
-        return 125;
-    }
-    if (code >= 0xff61 && code <= 0xff9f) {
-        return 500; // half-width katakana
-    }
-    return code >= 0x2e80 ? (widths?.get(IDEOGRAPH) ?? 1000) : 550;
+  const code = char.codePointAt(0) ?? 0;
+  if (/\p{Mark}|\p{Cf}/u.test(char)) {
+    return 0;
+  }
+  const widths = measured?.[size].chars;
+  const width = widths?.get(code);
+  if (width !== undefined) {
+    return width;
+  }
+  if (/\p{Extended_Pictographic}/u.test(char) && code > 0xffff) {
+    return widths?.get(EMOJI) ?? 1373;
+  }
+  if (code >= 0xac00 && code <= 0xd7a3) {
+    return widths?.get(HANGUL) ?? 920;
+  }
+  if (code >= 0x20 && code < 0x7f) {
+    return ascii[code - 0x20];
+  }
+  if (code >= 0x3041 && code <= 0x30ff && env.language === "ja") {
+    return kana[code - 0x3041];
+  }
+  if (char === HAIR_SPACE) {
+    return 125;
+  }
+  if (code >= 0xff61 && code <= 0xff9f) {
+    return 500; // half-width katakana
+  }
+  return code >= 0x2e80 ? (widths?.get(IDEOGRAPH) ?? 1000) : 550;
 }
 
 function textWidth(text: string, size: Size): number {
-    const pairs = measured?.[size].pairs;
-    let width = 0;
-    let previous = "";
-    for (const char of text) {
-        width += charWidth(char, size) + (pairs?.get(previous + char) ?? 0);
-        previous = char;
-    }
-    return width;
+  const pairs = measured?.[size].pairs;
+  let width = 0;
+  let previous = "";
+  for (const char of text) {
+    width += charWidth(char, size) + (pairs?.get(previous + char) ?? 0);
+    previous = char;
+  }
+  return width;
 }
 
 /** Spaces that are `width` wide, as nearly as possible. */
 function spaces(width: number): string {
-    const space = charWidth(SPACE, "description");
-    const hairSpace = charWidth(HAIR_SPACE, "description");
-    let best = "";
-    let bestError = Math.abs(width);
-    for (let hair = 0; hair <= 4; hair++) {
-        const count = Math.max(0, Math.round((width - hair * hairSpace) / space));
-        const error = Math.abs(width - hair * hairSpace - count * space);
-        if (error < bestError) {
-            bestError = error;
-            best = SPACE.repeat(count) + HAIR_SPACE.repeat(hair);
-        }
+  const space = charWidth(SPACE, "description");
+  const hairSpace = charWidth(HAIR_SPACE, "description");
+  let best = "";
+  let bestError = Math.abs(width);
+  for (let hair = 0; hair <= 4; hair++) {
+    const count = Math.max(0, Math.round((width - hair * hairSpace) / space));
+    const error = Math.abs(width - hair * hairSpace - count * space);
+    if (error < bestError) {
+      bestError = error;
+      best = SPACE.repeat(count) + HAIR_SPACE.repeat(hair);
     }
-    return best;
+  }
+  return best;
 }
 
 export interface Row {
-    name: string;
-    /** The text of each column, empty where there is none. */
-    cells: string[];
+  name: string;
+  /** The text of each column, empty where there is none. */
+  cells: string[];
 }
 
 /** The text to show after each name, so that the columns in `rightAligned` and the others line up. */
 export function alignColumns(rows: Row[], rightAligned: number): string[] {
-    const nameWidths = rows.map((row) => textWidth(row.name, "name"));
-    const cellWidths = rows.map((row) => row.cells.map((cell) => textWidth(cell, "description")));
-    const nameColumn = nameWidths.reduce(
-        (max, width) => (width <= MAX_NAME_WIDTH ? Math.max(max, width) : max),
-        0,
-    );
-    // Where each column starts, counted from the end of the name column.
-    const widths: number[] = [];
-    for (const row of cellWidths) {
-        row.forEach((width, i) => (widths[i] = Math.max(widths[i] ?? 0, width)));
-    }
-    const starts: number[] = [];
-    let end = 0;
-    for (const width of widths) {
-        starts.push(end);
-        end += width > 0 ? width + GAP : 0;
-    }
-    return rows.map((row, r) => {
-        let text = "";
-        // Where the text ends so far. The name is drawn larger.
-        let at = (nameWidths[r] - nameColumn) / DESCRIPTION_SCALE;
-        row.cells.forEach((cell, i) => {
-            if (cell === "") {
-                return;
-            }
-            const width = cellWidths[r][i];
-            const target = starts[i] + (i === rightAligned ? widths[i] - width : 0);
-            const gap = spaces(
-                text === "" ? Math.max(0, target - at) : Math.max(GAP / 2, target - at),
-            );
-            text += gap + cell;
-            at += textWidth(gap, "description") + width;
-        });
-        return text;
+  const nameWidths = rows.map((row) => textWidth(row.name, "name"));
+  const cellWidths = rows.map((row) =>
+    row.cells.map((cell) => textWidth(cell, "description")),
+  );
+  const nameColumn = nameWidths.reduce(
+    (max, width) => (width <= MAX_NAME_WIDTH ? Math.max(max, width) : max),
+    0,
+  );
+  // Where each column starts, counted from the end of the name column.
+  const widths: number[] = [];
+  for (const row of cellWidths) {
+    row.forEach((width, i) => (widths[i] = Math.max(widths[i] ?? 0, width)));
+  }
+  const starts: number[] = [];
+  let end = 0;
+  for (const width of widths) {
+    starts.push(end);
+    end += width > 0 ? width + GAP : 0;
+  }
+  return rows.map((row, r) => {
+    let text = "";
+    // Where the text ends so far. The name is drawn larger.
+    let at = (nameWidths[r] - nameColumn) / DESCRIPTION_SCALE;
+    row.cells.forEach((cell, i) => {
+      if (cell === "") {
+        return;
+      }
+      const width = cellWidths[r][i];
+      const target = starts[i] + (i === rightAligned ? widths[i] - width : 0);
+      const gap = spaces(
+        text === "" ? Math.max(0, target - at) : Math.max(GAP / 2, target - at),
+      );
+      text += gap + cell;
+      at += textWidth(gap, "description") + width;
     });
+    return text;
+  });
 }
