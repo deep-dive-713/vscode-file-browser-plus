@@ -142,7 +142,7 @@
           "enumDescriptions": [
             "By name, folders first",
             "Newest first, files and folders mixed",
-            "Largest first, folders last"
+            "Largest first. Folders come last until their size is calculated"
           ],
           "default": "name"
         },

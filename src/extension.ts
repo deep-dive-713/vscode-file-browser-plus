@@ -297,7 +297,7 @@ class FileBrowser {
   /** The list for many items, which stays the same while typing (see `MANY_ITEMS`). */
   private fixedList?: { items: FileItem[]; shown: FileItem[] };
   /** Computed folder sizes for this session, keyed by the folder's file system path. */
-  folderSizes = new Map<string, string>();
+  folderSizes = new Map<string, { text: string; bytes?: number }>();
   /** Increased for every folder size calculation, so an older one can tell it is stale. */
   sizeJob: number = 0;
   /** The folder whose size is being calculated. */
@@ -870,9 +870,7 @@ class FileBrowser {
       .filter(([name]) => !(dotfilesHidden && isDotfile(name)))
       .map((entry) => {
         const item = new FileItem(entry, path.uri);
-        item.extraDescription = this.folderSizes.get(
-          OSPath.join(path.fsPath, item.name),
-        );
+        this.showFolderSize(item, OSPath.join(path.fsPath, item.name));
         return item;
       });
     items = (await this.ignoreFilter(path))(items);
@@ -903,7 +901,7 @@ class FileBrowser {
       );
     }
     if (!this.comparing && !this.saving && !this.transfer) {
-      const size = this.folderSizes.get(path.fsPath);
+      const size = this.folderSizes.get(path.fsPath)?.text;
       items.unshift(dotItem(".", path.uri, size));
     }
     if (!path.atTop()) {
@@ -2604,7 +2602,7 @@ class FileBrowser {
     }
     const job = ++this.sizeJob;
     this.sizingFolder = { path: folder, name, parent };
-    this.folderSizes.set(folder, "$(sync~spin) calculating size…");
+    this.folderSizes.set(folder, { text: "$(sync~spin) calculating size…" });
     if (list) {
       await list();
     } else {
@@ -2631,10 +2629,10 @@ class FileBrowser {
     if (result.cancelled) {
       this.folderSizes.delete(folder);
     } else {
-      this.folderSizes.set(
-        folder,
-        sizeText(result, `stopped after ${limitSeconds}s`),
-      );
+      this.folderSizes.set(folder, {
+        text: sizeText(result, `stopped after ${limitSeconds}s`),
+        bytes: result.bytes,
+      });
     }
     this.refreshFolderSize(name, folder, parent);
     return result.cancelled ? undefined : result;
@@ -2658,11 +2656,11 @@ class FileBrowser {
       this.sizeJob !== job ||
       !(this.path.equals(parent) || this.folderPath().equals(parent));
     let shown = 0;
-    const show = (text?: string) => {
+    const show = (text?: string, bytes?: number) => {
       if (text === undefined) {
         this.folderSizes.delete(root);
       } else {
-        this.folderSizes.set(root, text);
+        this.folderSizes.set(root, { text, bytes });
       }
       // Not more often, as `refreshList()` could then undo a move of the selection.
       const done = !text?.startsWith("$(sync~spin)");
@@ -2672,8 +2670,11 @@ class FileBrowser {
           if (item.action === undefined || item.name === ".") {
             const path =
               item.name === "." ? root : OSPath.join(root, item.name);
-            item.extraDescription = this.folderSizes.get(path);
+            this.showFolderSize(item, path);
           }
+        }
+        if (done) {
+          this.sortBySize();
         }
         updateDescriptions(this.items);
         this.refreshList();
@@ -2699,10 +2700,10 @@ class FileBrowser {
         if (result.cancelled || isStopped()) {
           break;
         }
-        this.folderSizes.set(
-          folder,
-          sizeText(result, `stopped after ${limitSeconds}s`),
-        );
+        this.folderSizes.set(folder, {
+          text: sizeText(result, `stopped after ${limitSeconds}s`),
+          bytes: result.bytes,
+        });
         total.bytes += result.bytes;
         total.files += result.files;
         total.unreadable += result.unreadable;
@@ -2733,6 +2734,7 @@ class FileBrowser {
             total!,
             `${stoppedFolders} folder${stoppedFolders === 1 ? "" : "s"} stopped after ${limitSeconds}s`,
           ),
+      isStopped() ? undefined : total!.bytes,
     );
   }
 
@@ -2740,9 +2742,27 @@ class FileBrowser {
   refreshFolderSize(name: string, folder: string, parent: Path) {
     const item = this.items.find((i) => i.name === name);
     if (item && this.listed?.equals(parent)) {
-      item.extraDescription = this.folderSizes.get(folder);
+      this.showFolderSize(item, folder);
+      if (item.folderBytes !== undefined) {
+        this.sortBySize();
+      }
       updateDescriptions(this.items);
       this.refreshList();
+    }
+  }
+
+  /** Put the stored size of the folder at `path` on its item, if there is one. */
+  private showFolderSize(item: FileItem, path: string) {
+    const size = this.folderSizes.get(path);
+    item.extraDescription = size?.text;
+    item.folderBytes = size?.bytes;
+  }
+
+  /** Move folders to their place after their size became known. */
+  private sortBySize() {
+    if (sortOrder() === "size" && !this.searching) {
+      sortItems(this.items);
+      this.fixedList = undefined;
     }
   }
 

@@ -61,6 +61,8 @@ export class FileItem implements QuickPickItem {
   ignoredLabel?: string;
   /** Shown after the other details, e.g. a computed folder size. */
   extraDescription?: string;
+  /** For a folder whose size was calculated. */
+  folderBytes?: number;
 
   /** The name is relative to `folder`. `line` is shown after it, if any. */
   constructor(record: [string, FileType], folder: Uri, line?: number) {
@@ -280,18 +282,19 @@ export function nextSortOrder() {
 
 /**
  * Sort by the chosen order. The newest or largest come first, files and folders mixed as in
- * `ls -lt`, and then those whose time or size is not known. Actions stay at the top.
+ * `ls -lt`, and then those whose time or size is not known, such as folders whose size was not
+ * calculated. Actions stay at the top.
  */
 export function sortItems(items: FileItem[]) {
   const order = sortOrder();
   if (order === "name") {
     return;
   }
-  const value = ({ details }: FileItem) =>
+  const value = ({ details, folderBytes }: FileItem) =>
     (order === "modified"
       ? details?.modified
       : details?.isDirectory
-        ? -1
+        ? folderBytes
         : details?.size) ?? -1;
   items.sort((left, right) => {
     if (left.action !== undefined || right.action !== undefined) {
