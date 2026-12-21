@@ -1,413 +1,413 @@
 {
-    "name": "file-browser-plus",
-    "publisher": "deep-dive-713",
-    "displayName": "File Browser Plus",
-    "description": "A keyboard driven file open dialog with dired-like details: permissions, sizes, link targets, chmod, new folders and folder sizes. Fork of bodil.file-browser.",
-    "version": "0.3.0",
-    "license": "LGPL-3.0+",
-    "author": {
-        "name": "deep-dive-713"
-    },
-    "repository": {
-        "type": "git",
-        "url": "https://github.com/deep-dive-713/vscode-file-browser-plus"
-    },
-    "keywords": [
-        "emacs",
-        "helm",
-        "dired",
-        "file browser",
-        "chmod",
-        "permissions"
-    ],
-    "icon": "images/icon.png",
-    "engines": {
-        "vscode": "^1.75.0"
-    },
-    "categories": [
-        "Other"
-    ],
-    "main": "./out/extension.js",
-    "extensionKind": [
-        "workspace",
-        "ui"
-    ],
-    "contributes": {
-        "configuration": {
-            "title": "File Browser Plus",
-            "properties": {
-                "file-browser-plus.removeIgnoredFiles": {
-                    "markdownDescription": "Never show or match files that are hidden when matching by either `#file-browser-plus.hideIgnoredFiles#` or `#file-browser-plus.hideDotfiles#`.",
-                    "type": "boolean",
-                    "default": false
-                },
-                "file-browser-plus.hideDotfiles": {
-                    "markdownDescription": "When filtering by name, hide unmatched dotfiles (files whose names start with `.`).",
-                    "type": "boolean",
-                    "default": true
-                },
-                "file-browser-plus.hideIgnoredFiles": {
-                    "markdownDescription": "When filtering by name, hide unmatched files according to rules in `.gitignore` style files, as defined in `#file-browser-plus.ignoreFileTypes#`.",
-                    "type": "boolean",
-                    "default": false
-                },
-                "file-browser-plus.labelIgnoredFiles": {
-                    "markdownDescription": "Label files hidden by a `.gitignore` file as such.",
-                    "type": "boolean",
-                    "default": false
-                },
-                "file-browser-plus.ignoreFileTypes": {
-                    "markdownDescription": "A list of `.gitignore` style files to look for and hide files accordingly when browsing. The extension will obey only the first file it finds from this list, searching upwards from the current directory, so make sure the order is as you like it.",
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    },
-                    "default": [
-                        ".gitignore",
-                        ".npmignore",
-                        ".vscodeignore"
-                    ]
-                },
-                "file-browser-plus.showPermissions": {
-                    "markdownDescription": "Show permissions such as `drwxr-xr-x` next to each entry. Ignored on Windows.",
-                    "type": "boolean",
-                    "default": true
-                },
-                "file-browser-plus.showOwner": {
-                    "markdownDescription": "Show the owner and the group of each entry. Ignored on Windows.",
-                    "type": "boolean",
-                    "default": true
-                },
-                "file-browser-plus.places": {
-                    "markdownDescription": "Short names for folders and files. Type the name with a `/`, such as `@/`, to go to the folder or open the file. Values can start with `~`, `${userHome}` or `${workspaceFolder}`.",
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    },
-                    "default": {
-                        "@": "${workspaceFolder}"
-                    }
-                },
-                "file-browser-plus.searchExclude": {
-                    "markdownDescription": "Names of files and folders to leave out when searching subfolders or text in files.",
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    },
-                    "default": [
-                        ".git",
-                        "node_modules"
-                    ]
-                },
-                "file-browser-plus.searchUseIgnoreFiles": {
-                    "markdownDescription": "When searching subfolders or text in files, leave out what `.gitignore`, `.ignore` and `.rgignore` files list.",
-                    "type": "boolean",
-                    "default": true
-                },
-                "file-browser-plus.searchMaxItems": {
-                    "markdownDescription": "Stop listing subfolders for a search after this many files and folders.",
-                    "type": "number",
-                    "default": 20000,
-                    "minimum": 1
-                },
-                "file-browser-plus.searchTimeLimit": {
-                    "markdownDescription": "Stop searching subfolders or text in files after this many seconds. `0` means no limit.",
-                    "type": "number",
-                    "default": 5,
-                    "minimum": 0
-                },
-                "file-browser-plus.showSize": {
-                    "markdownDescription": "Show the size of each file next to it (like `ls -lh`). Folder sizes are only calculated on request, from the actions of a folder.",
-                    "type": "boolean",
-                    "default": true
-                },
-                "file-browser-plus.showModified": {
-                    "markdownDescription": "Show when each entry was last changed (like `ls -l`).",
-                    "type": "boolean",
-                    "default": true
-                },
-                "file-browser-plus.sortBy": {
-                    "markdownDescription": "How to sort at first. `Ctrl+S` in the list changes it until the window is closed.",
-                    "type": "string",
-                    "enum": [
-                        "name",
-                        "modified",
-                        "size"
-                    ],
-                    "enumDescriptions": [
-                        "By name, folders first",
-                        "Newest first, files and folders mixed",
-                        "Largest first, folders last"
-                    ],
-                    "default": "name"
-                },
-                "file-browser-plus.previewFiles": {
-                    "markdownDescription": "Show the selected file in the editor while the list is open. `Ctrl+P` in the list turns it on or off until the window is closed.",
-                    "type": "boolean",
-                    "default": false
-                },
-                "file-browser-plus.recentMaxItems": {
-                    "markdownDescription": "How many recent folders, and how many recent files, to list below the bookmarks. `0` means none, and stops remembering them.",
-                    "type": "number",
-                    "default": 10,
-                    "minimum": 0,
-                    "maximum": 50
-                },
-                "file-browser-plus.showLinkTarget": {
-                    "markdownDescription": "Show where each symbolic link points to.",
-                    "type": "boolean",
-                    "default": true
-                },
-                "file-browser-plus.folderSizeTimeLimit": {
-                    "markdownDescription": "Stop calculating a folder size after this many seconds and show the partial result. `0` means no limit.",
-                    "type": "number",
-                    "default": 10,
-                    "minimum": 0
-                }
-            }
+  "name": "file-browser-plus",
+  "publisher": "deep-dive-713",
+  "displayName": "File Browser Plus",
+  "description": "A keyboard driven file open dialog with dired-like details: permissions, sizes, link targets, chmod, new folders and folder sizes. Fork of bodil.file-browser.",
+  "version": "0.3.0",
+  "license": "LGPL-3.0+",
+  "author": {
+    "name": "deep-dive-713"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/deep-dive-713/vscode-file-browser-plus"
+  },
+  "keywords": [
+    "emacs",
+    "helm",
+    "dired",
+    "file browser",
+    "chmod",
+    "permissions"
+  ],
+  "icon": "images/icon.png",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./out/extension.js",
+  "extensionKind": [
+    "workspace",
+    "ui"
+  ],
+  "contributes": {
+    "configuration": {
+      "title": "File Browser Plus",
+      "properties": {
+        "file-browser-plus.removeIgnoredFiles": {
+          "markdownDescription": "Never show or match files that are hidden when matching by either `#file-browser-plus.hideIgnoredFiles#` or `#file-browser-plus.hideDotfiles#`.",
+          "type": "boolean",
+          "default": false
         },
-        "commands": [
-            {
-                "command": "file-browser-plus.open",
-                "title": "File Browser Plus: Open",
-                "icon": "$(folder-opened)"
-            },
-            {
-                "command": "file-browser-plus.rename",
-                "title": "File Browser Plus: Rename"
-            },
-            {
-                "command": "file-browser-plus.measureFont",
-                "title": "File Browser Plus: Line Up Columns Again (After Changing the Font)"
-            },
-            {
-                "command": "file-browser-plus.stepIn",
-                "title": "File Browser Plus: Step In"
-            },
-            {
-                "command": "file-browser-plus.stepOut",
-                "title": "File Browser Plus: Step Out"
-            },
-            {
-                "command": "file-browser-plus.goBack",
-                "title": "File Browser Plus: Back to the Folder Before"
-            },
-            {
-                "command": "file-browser-plus.goForward",
-                "title": "File Browser Plus: Forward Again"
-            },
-            {
-                "command": "file-browser-plus.actions",
-                "title": "File Browser Plus: Actions"
-            },
-            {
-                "command": "file-browser-plus.openToSide",
-                "title": "File Browser Plus: Open to the Side"
-            },
-            {
-                "command": "file-browser-plus.newFolder",
-                "title": "File Browser Plus: New Folder"
-            },
-            {
-                "command": "file-browser-plus.searchSubfolders",
-                "title": "File Browser Plus: Search Subfolders"
-            },
-            {
-                "command": "file-browser-plus.searchContents",
-                "title": "File Browser Plus: Search Text in Files"
-            },
-            {
-                "command": "file-browser-plus.goToPlace",
-                "title": "File Browser Plus: Open Bookmark or Recent File"
-            },
-            {
-                "command": "file-browser-plus.saveNewFile",
-                "title": "File Browser Plus: Save New File…",
-                "icon": "$(save-as)"
-            },
-            {
-                "command": "file-browser-plus.changeSort",
-                "title": "File Browser Plus: Change Sort Order",
-                "enablement": "inFileBrowserPlus"
-            },
-            {
-                "command": "file-browser-plus.toggleDotfiles",
-                "title": "File Browser Plus: Show or Hide Dotfiles",
-                "enablement": "inFileBrowserPlus"
-            },
-            {
-                "command": "file-browser-plus.togglePreview",
-                "title": "File Browser Plus: Turn Preview On or Off",
-                "enablement": "inFileBrowserPlus"
-            },
-            {
-                "command": "file-browser-plus.showKeys",
-                "title": "File Browser Plus: Show Keys",
-                "enablement": "inFileBrowserPlus"
-            },
-            {
-                "command": "file-browser-plus.removeBookmark",
-                "title": "File Browser Plus: Remove Bookmark",
-                "enablement": "inFileBrowserPlusBookmarks"
-            }
-        ],
-        "menus": {
-            "editor/title": [
-                {
-                    "command": "file-browser-plus.saveNewFile",
-                    "when": "resourceScheme == untitled && !notebookType",
-                    "group": "navigation@1"
-                }
-            ],
-            "view/title": [
-                {
-                    "command": "file-browser-plus.open",
-                    "when": "view == workbench.explorer.fileView || view == workbench.explorer.emptyView",
-                    "group": "navigation@1"
-                }
-            ]
+        "file-browser-plus.hideDotfiles": {
+          "markdownDescription": "When filtering by name, hide unmatched dotfiles (files whose names start with `.`).",
+          "type": "boolean",
+          "default": true
         },
-        "keybindings": [
-            {
-                "key": "ctrl+o",
-                "mac": "cmd+o",
-                "command": "file-browser-plus.open"
-            },
-            {
-                "key": "right",
-                "command": "file-browser-plus.stepIn",
-                "when": "inFileBrowserPlus"
-            },
-            {
-                "key": "left",
-                "command": "file-browser-plus.stepOut",
-                "when": "inFileBrowserPlus"
-            },
-            {
-                "key": "alt+left",
-                "mac": "ctrl+-",
-                "command": "file-browser-plus.goBack",
-                "when": "inFileBrowserPlus"
-            },
-            {
-                "key": "alt+right",
-                "mac": "ctrl+shift+-",
-                "command": "file-browser-plus.goForward",
-                "when": "inFileBrowserPlus"
-            },
-            {
-                "key": "ctrl+a",
-                "command": "file-browser-plus.actions",
-                "when": "inFileBrowserPlus"
-            },
-            {
-                "key": "delete",
-                "command": "file-browser-plus.removeBookmark",
-                "when": "inFileBrowserPlusBookmarks"
-            },
-            {
-                "key": "ctrl+h",
-                "command": "file-browser-plus.showKeys",
-                "when": "inFileBrowserPlus"
-            },
-            {
-                "key": "ctrl+h",
-                "command": "file-browser-plus.closeKeys",
-                "when": "inFileBrowserPlusKeys"
-            },
-            {
-                "key": "ctrl+b",
-                "command": "file-browser-plus.goToPlace",
-                "when": "inFileBrowserPlus"
-            },
-            {
-                "key": "ctrl+shift+s",
-                "mac": "cmd+shift+s",
-                "command": "file-browser-plus.saveNewFile",
-                "when": "editorTextFocus && resourceScheme == untitled && !notebookType"
-            },
-            {
-                "key": "ctrl+s",
-                "command": "file-browser-plus.changeSort",
-                "when": "inFileBrowserPlus"
-            },
-            {
-                "key": "ctrl+enter",
-                "command": "file-browser-plus.openToSide",
-                "when": "inFileBrowserPlus"
-            },
-            {
-                "key": "ctrl+.",
-                "command": "file-browser-plus.toggleDotfiles",
-                "when": "inFileBrowserPlus"
-            },
-            {
-                "key": "ctrl+p",
-                "command": "file-browser-plus.togglePreview",
-                "when": "inFileBrowserPlus"
-            },
-            {
-                "key": "ctrl+f",
-                "command": "file-browser-plus.searchSubfolders",
-                "when": "inFileBrowserPlus"
-            },
-            {
-                "key": "ctrl+g",
-                "command": "file-browser-plus.searchContents",
-                "when": "inFileBrowserPlus"
-            },
-            {
-                "key": "tab",
-                "command": "file-browser-plus.tabNext",
-                "when": "inFileBrowserPlus"
-            },
-            {
-                "key": "shift+tab",
-                "command": "file-browser-plus.tabPrev",
-                "when": "inFileBrowserPlus"
-            }
-        ]
-    },
-    "scripts": {
-        "vscode:prepublish": "npm run compile && npm run bundle",
-        "compile": "tsc -p ./",
-        "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=es2020 --external:vscode --outfile=out/extension.js",
-        "lint": "eslint src",
-        "watch": "tsc -watch -p ./",
-        "check": "npm run compile && npm run lint",
-        "package": "vsce package --no-dependencies"
-    },
-    "devDependencies": {
-        "@eslint/js": "^9.11.1",
-        "@types/eslint__js": "^8.42.3",
-        "@types/glob": "^8.1.0",
-        "@types/mocha": "^10.0.8",
-        "@types/node": "^22.7.4",
-        "@types/vscode": "1.75.1",
-        "@typescript-eslint/eslint-plugin": "^8.8.0",
-        "@typescript-eslint/parser": "^8.8.0",
-        "@vscode/test-electron": "^2.4.1",
-        "esbuild": "^0.28.2",
-        "eslint": "^9.11.1",
-        "glob": "^11.0.0",
-        "mocha": "^10.7.3",
-        "typescript": "^5.6.2",
-        "typescript-eslint": "^8.8.0"
-    },
-    "dependencies": {
-        "@bodil/opt": "^0.2.5",
-        "ignore": "^6.0.2"
-    },
-    "contributors": [
-        {
-            "name": "Bodil Stokke",
-            "url": "https://bodil.lol/"
+        "file-browser-plus.hideIgnoredFiles": {
+          "markdownDescription": "When filtering by name, hide unmatched files according to rules in `.gitignore` style files, as defined in `#file-browser-plus.ignoreFileTypes#`.",
+          "type": "boolean",
+          "default": false
+        },
+        "file-browser-plus.labelIgnoredFiles": {
+          "markdownDescription": "Label files hidden by a `.gitignore` file as such.",
+          "type": "boolean",
+          "default": false
+        },
+        "file-browser-plus.ignoreFileTypes": {
+          "markdownDescription": "A list of `.gitignore` style files to look for and hide files accordingly when browsing. The extension will obey only the first file it finds from this list, searching upwards from the current directory, so make sure the order is as you like it.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            ".gitignore",
+            ".npmignore",
+            ".vscodeignore"
+          ]
+        },
+        "file-browser-plus.showPermissions": {
+          "markdownDescription": "Show permissions such as `drwxr-xr-x` next to each entry. Ignored on Windows.",
+          "type": "boolean",
+          "default": true
+        },
+        "file-browser-plus.showOwner": {
+          "markdownDescription": "Show the owner and the group of each entry. Ignored on Windows.",
+          "type": "boolean",
+          "default": true
+        },
+        "file-browser-plus.places": {
+          "markdownDescription": "Short names for folders and files. Type the name with a `/`, such as `@/`, to go to the folder or open the file. Values can start with `~`, `${userHome}` or `${workspaceFolder}`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {
+            "@": "${workspaceFolder}"
+          }
+        },
+        "file-browser-plus.searchExclude": {
+          "markdownDescription": "Names of files and folders to leave out when searching subfolders or text in files.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            ".git",
+            "node_modules"
+          ]
+        },
+        "file-browser-plus.searchUseIgnoreFiles": {
+          "markdownDescription": "When searching subfolders or text in files, leave out what `.gitignore`, `.ignore` and `.rgignore` files list.",
+          "type": "boolean",
+          "default": true
+        },
+        "file-browser-plus.searchMaxItems": {
+          "markdownDescription": "Stop listing subfolders for a search after this many files and folders.",
+          "type": "number",
+          "default": 20000,
+          "minimum": 1
+        },
+        "file-browser-plus.searchTimeLimit": {
+          "markdownDescription": "Stop searching subfolders or text in files after this many seconds. `0` means no limit.",
+          "type": "number",
+          "default": 5,
+          "minimum": 0
+        },
+        "file-browser-plus.showSize": {
+          "markdownDescription": "Show the size of each file next to it (like `ls -lh`). Folder sizes are only calculated on request, from the actions of a folder.",
+          "type": "boolean",
+          "default": true
+        },
+        "file-browser-plus.showModified": {
+          "markdownDescription": "Show when each entry was last changed (like `ls -l`).",
+          "type": "boolean",
+          "default": true
+        },
+        "file-browser-plus.sortBy": {
+          "markdownDescription": "How to sort at first. `Ctrl+S` in the list changes it until the window is closed.",
+          "type": "string",
+          "enum": [
+            "name",
+            "modified",
+            "size"
+          ],
+          "enumDescriptions": [
+            "By name, folders first",
+            "Newest first, files and folders mixed",
+            "Largest first, folders last"
+          ],
+          "default": "name"
+        },
+        "file-browser-plus.previewFiles": {
+          "markdownDescription": "Show the selected file in the editor while the list is open. `Ctrl+P` in the list turns it on or off until the window is closed.",
+          "type": "boolean",
+          "default": false
+        },
+        "file-browser-plus.recentMaxItems": {
+          "markdownDescription": "How many recent folders, and how many recent files, to list below the bookmarks. `0` means none, and stops remembering them.",
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "maximum": 50
+        },
+        "file-browser-plus.showLinkTarget": {
+          "markdownDescription": "Show where each symbolic link points to.",
+          "type": "boolean",
+          "default": true
+        },
+        "file-browser-plus.folderSizeTimeLimit": {
+          "markdownDescription": "Stop calculating a folder size after this many seconds and show the partial result. `0` means no limit.",
+          "type": "number",
+          "default": 10,
+          "minimum": 0
         }
-    ],
-    "bugs": {
-        "url": "https://github.com/deep-dive-713/vscode-file-browser-plus/issues"
+      }
     },
-    "activationEvents": [
-        "onStartupFinished"
+    "commands": [
+      {
+        "command": "file-browser-plus.open",
+        "title": "File Browser Plus: Open",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "file-browser-plus.rename",
+        "title": "File Browser Plus: Rename"
+      },
+      {
+        "command": "file-browser-plus.measureFont",
+        "title": "File Browser Plus: Line Up Columns Again (After Changing the Font)"
+      },
+      {
+        "command": "file-browser-plus.stepIn",
+        "title": "File Browser Plus: Step In"
+      },
+      {
+        "command": "file-browser-plus.stepOut",
+        "title": "File Browser Plus: Step Out"
+      },
+      {
+        "command": "file-browser-plus.goBack",
+        "title": "File Browser Plus: Back to the Folder Before"
+      },
+      {
+        "command": "file-browser-plus.goForward",
+        "title": "File Browser Plus: Forward Again"
+      },
+      {
+        "command": "file-browser-plus.actions",
+        "title": "File Browser Plus: Actions"
+      },
+      {
+        "command": "file-browser-plus.openToSide",
+        "title": "File Browser Plus: Open to the Side"
+      },
+      {
+        "command": "file-browser-plus.newFolder",
+        "title": "File Browser Plus: New Folder"
+      },
+      {
+        "command": "file-browser-plus.searchSubfolders",
+        "title": "File Browser Plus: Search Subfolders"
+      },
+      {
+        "command": "file-browser-plus.searchContents",
+        "title": "File Browser Plus: Search Text in Files"
+      },
+      {
+        "command": "file-browser-plus.goToPlace",
+        "title": "File Browser Plus: Open Bookmark or Recent File"
+      },
+      {
+        "command": "file-browser-plus.saveNewFile",
+        "title": "File Browser Plus: Save New File…",
+        "icon": "$(save-as)"
+      },
+      {
+        "command": "file-browser-plus.changeSort",
+        "title": "File Browser Plus: Change Sort Order",
+        "enablement": "inFileBrowserPlus"
+      },
+      {
+        "command": "file-browser-plus.toggleDotfiles",
+        "title": "File Browser Plus: Show or Hide Dotfiles",
+        "enablement": "inFileBrowserPlus"
+      },
+      {
+        "command": "file-browser-plus.togglePreview",
+        "title": "File Browser Plus: Turn Preview On or Off",
+        "enablement": "inFileBrowserPlus"
+      },
+      {
+        "command": "file-browser-plus.showKeys",
+        "title": "File Browser Plus: Show Keys",
+        "enablement": "inFileBrowserPlus"
+      },
+      {
+        "command": "file-browser-plus.removeBookmark",
+        "title": "File Browser Plus: Remove Bookmark",
+        "enablement": "inFileBrowserPlusBookmarks"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "file-browser-plus.saveNewFile",
+          "when": "resourceScheme == untitled && !notebookType",
+          "group": "navigation@1"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "file-browser-plus.open",
+          "when": "view == workbench.explorer.fileView || view == workbench.explorer.emptyView",
+          "group": "navigation@1"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "key": "ctrl+o",
+        "mac": "cmd+o",
+        "command": "file-browser-plus.open"
+      },
+      {
+        "key": "right",
+        "command": "file-browser-plus.stepIn",
+        "when": "inFileBrowserPlus"
+      },
+      {
+        "key": "left",
+        "command": "file-browser-plus.stepOut",
+        "when": "inFileBrowserPlus"
+      },
+      {
+        "key": "alt+left",
+        "mac": "ctrl+-",
+        "command": "file-browser-plus.goBack",
+        "when": "inFileBrowserPlus"
+      },
+      {
+        "key": "alt+right",
+        "mac": "ctrl+shift+-",
+        "command": "file-browser-plus.goForward",
+        "when": "inFileBrowserPlus"
+      },
+      {
+        "key": "ctrl+a",
+        "command": "file-browser-plus.actions",
+        "when": "inFileBrowserPlus"
+      },
+      {
+        "key": "delete",
+        "command": "file-browser-plus.removeBookmark",
+        "when": "inFileBrowserPlusBookmarks"
+      },
+      {
+        "key": "ctrl+h",
+        "command": "file-browser-plus.showKeys",
+        "when": "inFileBrowserPlus"
+      },
+      {
+        "key": "ctrl+h",
+        "command": "file-browser-plus.closeKeys",
+        "when": "inFileBrowserPlusKeys"
+      },
+      {
+        "key": "ctrl+b",
+        "command": "file-browser-plus.goToPlace",
+        "when": "inFileBrowserPlus"
+      },
+      {
+        "key": "ctrl+shift+s",
+        "mac": "cmd+shift+s",
+        "command": "file-browser-plus.saveNewFile",
+        "when": "editorTextFocus && resourceScheme == untitled && !notebookType"
+      },
+      {
+        "key": "ctrl+s",
+        "command": "file-browser-plus.changeSort",
+        "when": "inFileBrowserPlus"
+      },
+      {
+        "key": "ctrl+enter",
+        "command": "file-browser-plus.openToSide",
+        "when": "inFileBrowserPlus"
+      },
+      {
+        "key": "ctrl+.",
+        "command": "file-browser-plus.toggleDotfiles",
+        "when": "inFileBrowserPlus"
+      },
+      {
+        "key": "ctrl+p",
+        "command": "file-browser-plus.togglePreview",
+        "when": "inFileBrowserPlus"
+      },
+      {
+        "key": "ctrl+f",
+        "command": "file-browser-plus.searchSubfolders",
+        "when": "inFileBrowserPlus"
+      },
+      {
+        "key": "ctrl+g",
+        "command": "file-browser-plus.searchContents",
+        "when": "inFileBrowserPlus"
+      },
+      {
+        "key": "tab",
+        "command": "file-browser-plus.tabNext",
+        "when": "inFileBrowserPlus"
+      },
+      {
+        "key": "shift+tab",
+        "command": "file-browser-plus.tabPrev",
+        "when": "inFileBrowserPlus"
+      }
     ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile && npm run bundle",
+    "compile": "tsc -p ./",
+    "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=es2020 --external:vscode --outfile=out/extension.js",
+    "lint": "eslint src",
+    "watch": "tsc -watch -p ./",
+    "check": "npm run compile && npm run lint",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.11.1",
+    "@types/eslint__js": "^8.42.3",
+    "@types/glob": "^8.1.0",
+    "@types/mocha": "^10.0.8",
+    "@types/node": "^22.7.4",
+    "@types/vscode": "1.75.1",
+    "@typescript-eslint/eslint-plugin": "^8.8.0",
+    "@typescript-eslint/parser": "^8.8.0",
+    "@vscode/test-electron": "^2.4.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.11.1",
+    "glob": "^11.0.0",
+    "mocha": "^10.7.3",
+    "typescript": "^5.6.2",
+    "typescript-eslint": "^8.8.0"
+  },
+  "dependencies": {
+    "@bodil/opt": "^0.2.5",
+    "ignore": "^6.0.2"
+  },
+  "contributors": [
+    {
+      "name": "Bodil Stokke",
+      "url": "https://bodil.lol/"
+    }
+  ],
+  "bugs": {
+    "url": "https://github.com/deep-dive-713/vscode-file-browser-plus/issues"
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ]
 }
