@@ -97,3 +97,8 @@ export async function forgetRecent(path: string) {
     const { folders, files } = load();
     await store({ folders: without(folders), files: without(files) });
 }
+
+/** All the recent files that are remembered, the latest first, even if not listed. */
+export function recentFiles(): string[] {
+    return load().files;
+}

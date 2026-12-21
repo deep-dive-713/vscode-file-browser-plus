@@ -43,6 +43,15 @@ export class Rules {
         this.rules.add(rules);
     }
 
+    /** Whether `item` in the folder `base` is listed in the ignore file. */
+    ignores(base: Path, item: FileItem): boolean {
+        const path = base.append(item.name).relativeTo(this.path.uri);
+        if (path.isNone()) {
+            return false;
+        }
+        return this.rules.test(itemIsDir(item) ? `${path.value}/` : path.value).ignored;
+    }
+
     filter(base: Path, items: FileItem[]): FileItem[] {
         return items.map((item) => {
             let path = base

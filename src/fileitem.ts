@@ -1,4 +1,4 @@
-import { QuickPickItem, QuickInputButton, FileType, ThemeIcon, Uri } from "vscode";
+import { QuickPickItem, QuickInputButton, FileType, Position, ThemeIcon, Uri } from "vscode";
 import { Action } from "./action";
 import { alignColumns } from "./columns";
 import { config, ConfigItem } from "./extension";
@@ -31,6 +31,8 @@ export class FileItem implements QuickPickItem {
     typed?: boolean;
     /** For `Action.GoToLine`: the file to open. */
     target?: string;
+    /** Where to open the file, for a line found in it. */
+    position?: Position;
     buttons?: QuickInputButton[];
     details?: EntryDetails;
     /** Shown after the details when an ignore file matches, e.g. `(in .gitignore)`. */
@@ -115,19 +117,37 @@ function baseName(item: FileItem): string {
 
 /**
  * The item that `Enter` should open for the typed text: one whose name starts with it, or else
- * contains it, ignoring case. The shortest name wins, as in VS Code's own order.
+ * contains it, ignoring case. Of those, one in `preferred` (by its name) wins, then the shortest
+ * name, as in VS Code's own order, and then the shortest path.
  */
-export function bestMatch(items: FileItem[], value: string): FileItem | undefined {
+export function bestMatch(
+    items: FileItem[],
+    value: string,
+    preferred: { has(name: string): boolean } = new Set<string>(),
+): FileItem | undefined {
     const text = value.toLowerCase();
-    const shortest = (matches: (name: string) => boolean) =>
-        items
-            .filter((item) => matches(baseName(item).toLowerCase()))
-            .reduce<FileItem | undefined>(
-                (best, item) =>
-                    best && baseName(best).length <= baseName(item).length ? best : item,
-                undefined,
-            );
-    return shortest((name) => name.startsWith(text)) ?? shortest((name) => name.includes(text));
+    const rank = (item: FileItem) => [
+        preferred.has(item.name) ? 0 : 1,
+        baseName(item).length,
+        item.name.length,
+    ];
+    const isBefore = (left: number[], right: number[]) => {
+        const i = left.findIndex((value, i) => value !== right[i]);
+        return i >= 0 && left[i] < right[i];
+    };
+    const best = (matches: (name: string) => boolean) => {
+        let found: { item: FileItem; rank: number[] } | undefined;
+        for (const item of items) {
+            if (matches(baseName(item).toLowerCase())) {
+                const itemRank = rank(item);
+                if (!found || isBefore(itemRank, found.rank)) {
+                    found = { item, rank: itemRank };
+                }
+            }
+        }
+        return found?.item;
+    };
+    return best((name) => name.startsWith(text)) ?? best((name) => name.includes(text));
 }
 
 export function itemIsDir(item: FileItem): boolean {

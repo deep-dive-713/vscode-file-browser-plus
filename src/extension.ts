@@ -34,9 +34,18 @@ import {
 import { lookUpOwner } from "./owners";
 import { addPlace, choosePlace, places, removeSelectedPlace } from "./places";
 import { Preview, previewWanted, togglePreview } from "./preview";
-import { activeUri, trackRecent } from "./recent";
+import { activeUri, recentFiles, trackRecent } from "./recent";
 import { Saving, saveTo, savingOf } from "./save";
-import { listBelow } from "./search";
+import { grepWithRipgrep, listWithRipgrep, ripgrep, RipgrepOptions } from "./ripgrep";
+import {
+    ContentMatch,
+    grepBelow,
+    listBelow,
+    matchesGlob,
+    parseQuery,
+    SearchEnd,
+    SearchLimits,
+} from "./search";
 import {
     Transfer,
     askName,
@@ -77,6 +86,7 @@ export enum ConfigItem {
     FolderSizeTimeLimit = "folderSizeTimeLimit",
     Places = "places",
     SearchExclude = "searchExclude",
+    SearchUseIgnoreFiles = "searchUseIgnoreFiles",
     SearchMaxItems = "searchMaxItems",
     SearchTimeLimit = "searchTimeLimit",
 }
@@ -118,6 +128,23 @@ function errorMessage(error: unknown): string {
 
 /** In folders with more items, the list is not sent again for each typed character. */
 const MANY_ITEMS = 1000;
+/** At most this many items are listed for a pattern such as `*.ts`. */
+const MAX_SHOWN = 5000;
+/** At most this many lines are listed when searching in files. */
+const MAX_MATCHES = 2000;
+
+/** An item for a line found in a file of `folder`, to open the file there. */
+function matchItem(match: ContentMatch, folder: Uri, text: string): FileItem {
+    const item = new FileItem([match.file, FileType.File], folder);
+    item.label += `:${match.line + 1}`;
+    item.description = match.text.trim() || NO_DESCRIPTION;
+    item.alwaysShow = true;
+    // ripgrep counts bytes, but an editor counts characters.
+    const ignoreCase = text === text.toLowerCase();
+    const column = (ignoreCase ? match.text.toLowerCase() : match.text).indexOf(text);
+    item.position = new vscode.Position(match.line, column >= 0 ? column : match.column);
+    return item;
+}
 
 /** Whether names that start with `.` are left out. Until the window is closed. */
 let dotfilesHidden = false;
@@ -162,8 +189,17 @@ class FileBrowser {
     clearingValue: boolean = false;
     disposed: boolean = false;
     autoCompletion?: AutoCompletion;
-    /** Whether `items` are those of all subfolders, named by their relative paths. */
-    searching: boolean = false;
+    /** What is searched in the subfolders: the names of files and folders, or text in files. */
+    search?: "names" | "contents";
+    /** Whether `items` are those of all subfolders (or lines in their files). */
+    get searching(): boolean {
+        return this.search !== undefined;
+    }
+    /** Increased for every search in files, so an older one can tell that it is stale. */
+    private grepJob = 0;
+    private grepTimer?: NodeJS.Timeout;
+    /** The list last sent while searching names, so as to send it only when it changes. */
+    private shownSearch?: FileItem[];
     /** True while the subfolders are still being read. */
     walking: boolean = false;
     /** The item that was selected for the typed text, not by the user. */
@@ -201,6 +237,10 @@ class FileBrowser {
         iconPath: new ThemeIcon("list-tree"),
         tooltip: "Search subfolders too: on/off (Ctrl+F)",
     };
+    contentsButton: QuickInputButton = {
+        iconPath: new ThemeIcon("search"),
+        tooltip: "Search text in files: on/off (Ctrl+G)",
+    };
     sortButton: QuickInputButton = {
         iconPath: new ThemeIcon("sort-precedence"),
         tooltip: "Sort by name, newest or largest (Ctrl+S)",
@@ -237,6 +277,7 @@ class FileBrowser {
             this.actionsButton,
             this.newFolderButton,
             this.searchButton,
+            this.contentsButton,
             this.sortButton,
             this.previewButton,
             this.placesButton,
@@ -270,6 +311,7 @@ class FileBrowser {
     dispose(keepPreview = false): Promise<void> {
         const restored = this.preview.end(!keepPreview);
         this.disposed = true;
+        clearTimeout(this.grepTimer);
         this.watcher?.watcher.dispose();
         clearTimeout(this.watchTimer);
         setContext(false);
@@ -344,7 +386,9 @@ class FileBrowser {
         }
         const order = canUseNodeFs(this.path.uri) && !this.searching ? sortOrder() : "name";
         const states = [
-            this.searching ? "Searching subfolders" : "",
+            { names: "Searching subfolders", contents: "Searching text in files", none: "" }[
+                this.search ?? "none"
+            ],
             { name: "", modified: "Newest first", size: "Largest first" }[order],
             previewWanted() ? "Preview on" : "",
             dotfilesHidden ? "Dotfiles hidden" : "",
@@ -358,7 +402,11 @@ class FileBrowser {
         if (this.ready) {
             const text = this.saving
                 ? "Type a file name to save in this folder"
-                : "Type a file name here to search or open a new file";
+                : this.search === "contents"
+                  ? "Type the text to find (add a pattern such as *.ts to look in those files only)"
+                  : this.searching
+                    ? "Type a part of a path, a pattern such as *.ts, or end with / for folders only"
+                    : "Type a file name here to search or open a new file";
             this.current.placeholder = shown ? text : `${this.hint()} · ${text}`;
         }
     }
@@ -383,8 +431,14 @@ class FileBrowser {
         return [
             {
                 key: "Ctrl+F",
-                does: this.searching ? "Search this folder only" : "Search subfolders",
+                does: this.search === "names" ? "Search this folder only" : "Search subfolders",
                 run: () => this.toggleSearch(),
+            },
+            {
+                key: "Ctrl+G",
+                does:
+                    this.search === "contents" ? "Stop searching in files" : "Search text in files",
+                run: () => this.toggleContents(),
             },
             {
                 key: "Ctrl+A",
@@ -430,6 +484,9 @@ class FileBrowser {
         const path = this.path.fsPath;
         if (this.inActions) {
             return path;
+        }
+        if (this.search === "contents") {
+            return `Text in files: ${path} and subfolders`;
         }
         if (this.searching) {
             return `${path} and subfolders`;
@@ -571,7 +628,11 @@ class FileBrowser {
             );
             this.current.items = this.items;
         } else if (stat && (stat.type & FileType.Directory) === FileType.Directory) {
-            if (this.searching) {
+            if (this.search === "contents") {
+                this.items = [];
+                this.listed = path;
+                this.current.items = [];
+            } else if (this.searching) {
                 await this.loadSubfolders(path, isStale);
             } else {
                 await this.loadFolder(path, isStale);
@@ -707,14 +768,26 @@ class FileBrowser {
 
     /** List everything under `path`. What is found first is shown while the rest is read. */
     private async loadSubfolders(path: Path, isStale: () => boolean) {
-        const filter = await this.ignoreFilter(path);
-        const maxItems = config<number>(ConfigItem.SearchMaxItems) ?? 10000;
+        const useRipgrep = canUseNodeFs(path.uri) && ripgrep() !== undefined;
+        // ripgrep reads the ignore files itself.
+        let filter = useRipgrep ? await this.ignoreFilter(path) : await this.searchFilter(path);
+        const maxItems = config<number>(ConfigItem.SearchMaxItems) ?? 20000;
         const seconds = config<number>(ConfigItem.SearchTimeLimit) ?? 5;
-        const limits = {
-            exclude: config<string[]>(ConfigItem.SearchExclude) ?? [],
-            maxItems,
-            timeLimitMs: seconds * 1000,
-        };
+        const limits = this.searchLimits(maxItems);
+        const recent = this.recentBelow(path);
+        const depth = (name: string) => name.split("/").length;
+        // Recent files first, the latest first, then the nearest.
+        const rank = (item: FileItem) => recent.get(item.name) ?? Number.MAX_SAFE_INTEGER;
+        const ordered = (items: FileItem[]) =>
+            items.sort(
+                (left, right) =>
+                    rank(left) - rank(right) ||
+                    depth(left.name) - depth(right.name) ||
+                    fileRecordCompare(
+                        [left.name, left.fileType ?? FileType.Unknown],
+                        [right.name, right.fileType ?? FileType.Unknown],
+                    ),
+            );
         const found: FileItem[] = [];
         const onEntries = (entries: [string, FileType][]) => {
             const shown = entries.filter(([name]) => !(dotfilesHidden && isDotfile(name)));
@@ -730,7 +803,7 @@ class FileBrowser {
                 return;
             }
             const active = this.current.activeItems[0];
-            this.items = found.slice();
+            this.items = ordered(found.slice());
             this.refreshList();
             if (this.current.value !== "" && (!active || active === this.suggested)) {
                 // There may be a better match now.
@@ -746,7 +819,24 @@ class FileBrowser {
             timer = setTimeout(tick, delay);
         }, delay);
         this.walking = true;
-        const walk = listBelow(path.uri, limits, onEntries, isStale).then((end) => {
+        const walkSlowly = () => listBelow(path.uri, limits, onEntries, isStale);
+        const listing = useRipgrep
+            ? listWithRipgrep(
+                  path.fsPath,
+                  this.ripgrepOptions([]),
+                  limits,
+                  onEntries,
+                  isStale,
+              ).catch((error) => {
+                  console.warn(`Can't run ripgrep: ${errorMessage(error)}`);
+                  found.length = 0;
+                  return this.searchFilter(path).then((slowFilter) => {
+                      filter = slowFilter;
+                      return walkSlowly();
+                  });
+              })
+            : walkSlowly();
+        const walk = listing.then((end) => {
             clearTimeout(timer);
             if (isStale()) {
                 return;
@@ -762,10 +852,157 @@ class FileBrowser {
         });
         await Promise.race([walk, new Promise((resolve) => setTimeout(resolve, 300))]);
         if (!isStale()) {
-            this.items = found.slice();
+            this.items = ordered(found.slice());
             this.listed = path;
             this.current.items = this.items;
+            this.shownSearch = this.items;
         }
+    }
+
+    private searchLimits(maxItems: number): SearchLimits {
+        return {
+            exclude: config<string[]>(ConfigItem.SearchExclude) ?? [],
+            maxItems,
+            timeLimitMs: (config<number>(ConfigItem.SearchTimeLimit) ?? 5) * 1000,
+        };
+    }
+
+    private ripgrepOptions(globs: string[]): RipgrepOptions {
+        return {
+            exclude: config<string[]>(ConfigItem.SearchExclude) ?? [],
+            useIgnoreFiles: config<boolean>(ConfigItem.SearchUseIgnoreFiles) ?? true,
+            hidden: !dotfilesHidden,
+            globs,
+        };
+    }
+
+    /** Without ripgrep: like `ignoreFilter`, also leaving out what the ignore file lists. */
+    private async searchFilter(path: Path): Promise<(items: FileItem[]) => FileItem[]> {
+        const label = await this.ignoreFilter(path);
+        if (!(config<boolean>(ConfigItem.SearchUseIgnoreFiles) ?? true)) {
+            return label;
+        }
+        const rules = await Rules.forPath(path).catch(() => undefined);
+        return (items) => label(rules ? items.filter((item) => !rules.ignores(path, item)) : items);
+    }
+
+    /**
+     * The recent files under `folder`, by their paths relative to it, with `/`, each with its
+     * place in the recent files (0 for the latest).
+     */
+    private recentBelow(folder: Path): Map<string, number> {
+        if (folder.uri.scheme !== "file") {
+            return new Map();
+        }
+        const base = folder.fsPath.endsWith(OSPath.sep)
+            ? folder.fsPath
+            : folder.fsPath + OSPath.sep;
+        const fold = (path: string) => (isWindows ? path.toLowerCase() : path);
+        const below = new Map<string, number>();
+        recentFiles().forEach((file, index) => {
+            if (fold(file).startsWith(fold(base))) {
+                below.set(file.slice(base.length).split(OSPath.sep).join("/"), index);
+            }
+        });
+        return below;
+    }
+
+    /** Search the text in files soon, unless more is typed before that. */
+    private grep(value: string) {
+        clearTimeout(this.grepTimer);
+        const job = ++this.grepJob;
+        const path = this.path.clone();
+        const isStale = () =>
+            this.disposed ||
+            this.grepJob !== job ||
+            this.search !== "contents" ||
+            !this.listed?.equals(path);
+        const words = value.trim().split(/\s+/);
+        const globs = words.filter((word) => /[*?]/.test(word));
+        const text = words.filter((word) => word && !/[*?]/.test(word)).join(" ");
+        if (!text) {
+            this.items = [];
+            this.current.items = [];
+            this.current.busy = false;
+            this.current.title = this.title();
+            return;
+        }
+        this.grepTimer = setTimeout(() => this.runGrep(path, text, globs, isStale), 250);
+    }
+
+    private async runGrep(path: Path, text: string, globs: string[], isStale: () => boolean) {
+        const limits = this.searchLimits(MAX_MATCHES);
+        const found: FileItem[] = [];
+        const onMatches = (matches: ContentMatch[]) => {
+            for (const match of matches) {
+                found.push(matchItem(match, path.uri, text));
+            }
+        };
+        let sent = 0;
+        const publish = () => {
+            if (isStale() || this.updating || found.length === sent) {
+                return;
+            }
+            sent = found.length;
+            const active = this.current.activeItems[0];
+            this.items = found.slice();
+            this.current.keepScrollPosition = sent > 0;
+            this.current.items = this.items;
+            const same = this.items.find(
+                (item) =>
+                    active?.position &&
+                    item.name === active.name &&
+                    item.position?.isEqual(active.position),
+            );
+            this.current.activeItems = same ? [same] : this.items.slice(0, 1);
+        };
+        const slowly = () =>
+            grepBelow(
+                path.uri,
+                text,
+                globs,
+                limits,
+                (name) => !(dotfilesHidden && name.split("/").some(isDotfile)),
+                onMatches,
+                isStale,
+            );
+        this.current.busy = true;
+        this.current.title = this.title();
+        const timer = setInterval(publish, 300);
+        let end: SearchEnd;
+        if (canUseNodeFs(path.uri) && ripgrep()) {
+            const options = this.ripgrepOptions(globs);
+            end = await grepWithRipgrep(
+                path.fsPath,
+                text,
+                options,
+                limits,
+                onMatches,
+                isStale,
+            ).catch((error) => {
+                console.warn(`Can't run ripgrep: ${errorMessage(error)}`);
+                return slowly();
+            });
+        } else {
+            end = await slowly();
+        }
+        clearInterval(timer);
+        if (isStale()) {
+            return;
+        }
+        sent = -1;
+        publish();
+        this.current.busy = false;
+        const seconds = limits.timeLimitMs / 1000;
+        const note =
+            end === "maxItems"
+                ? ` (only the first ${MAX_MATCHES} lines)`
+                : end === "timeLimit"
+                  ? ` (incomplete: stopped after ${seconds}s)`
+                  : found.length === 0
+                    ? " (not found)"
+                    : "";
+        this.current.title = this.title() + note;
     }
 
     /** Switch between this folder and everything under it, keeping the typed text. */
@@ -773,9 +1010,21 @@ class FileBrowser {
         if (this.inActions || this.updating) {
             return;
         }
-        this.searching = !this.searching;
+        this.search = this.search === "names" ? undefined : "names";
         this.file = None;
         await this.update(true);
+    }
+
+    /** Switch between this folder and searching the text in the files under it. */
+    async toggleContents() {
+        if (this.inActions || this.updating || this.choosing) {
+            return;
+        }
+        const stop = this.search === "contents";
+        this.search = stop ? undefined : "contents";
+        this.file = None;
+        // What was typed to find in files would be taken as a name, or a folder to go to.
+        await this.update(!stop);
     }
 
     /** Sort by the next order and select the first item, keeping the typed text. */
@@ -829,7 +1078,7 @@ class FileBrowser {
             !(this.disposed || this.inActions || this.updating || this.choosing) &&
             previewWanted()
         ) {
-            this.preview.show(this.path.append(item.name).uri);
+            this.preview.show(this.path.append(item.name).uri, item.position);
         }
     }
 
@@ -898,6 +1147,10 @@ class FileBrowser {
         if (!isAutoComplete) {
             this.autoCompletion = undefined;
         }
+        if (this.search === "contents") {
+            this.grep(value);
+            return;
+        }
 
         // While searching, `lib/` is a part of a path to look for, not a folder to step into.
         const jump =
@@ -916,8 +1169,22 @@ class FileBrowser {
                 this.stepIntoFolder(this.typedPath(value));
             }
         } else if (this.searching) {
-            // VS Code filters the list. Select a file or folder with a matching name, if any.
-            this.suggested = value === "" ? undefined : bestMatch(this.items, value);
+            // VS Code filters the list, unless it is a pattern. Select a file or folder with a
+            // matching name, if any, preferring recent files.
+            const shown = this.itemsFor(value);
+            if (shown !== this.shownSearch) {
+                this.shownSearch = shown;
+                this.current.keepScrollPosition = false;
+                this.current.items = shown;
+            }
+            const words = parseQuery(value).words;
+            const last = words[words.length - 1];
+            const recent = this.recentBelow(this.path);
+            this.suggested =
+                value === ""
+                    ? undefined
+                    : ((last ? bestMatch(shown, last, recent) : undefined) ??
+                      (shown === this.items ? undefined : shown[0]));
             if (this.suggested) {
                 this.current.activeItems = [this.suggested];
             }
@@ -989,6 +1256,9 @@ class FileBrowser {
      * name of an item.
      */
     private itemsFor(value: string): FileItem[] {
+        if (this.search === "names") {
+            return this.matchingPattern(value) ?? this.items;
+        }
         if (!this.searching && this.items.length > MANY_ITEMS) {
             return this.fixedItems();
         }
@@ -1023,6 +1293,37 @@ class FileBrowser {
             ...placeItems,
             ...(this.transfer || this.comparing ? [] : [newItem]),
         ];
+    }
+
+    /**
+     * While searching names, for a pattern such as `*.ts` or for folders only (`lib/`), the
+     * items that match, which VS Code can't choose itself.
+     */
+    private matchingPattern(value: string): FileItem[] | undefined {
+        const { globs, words, foldersOnly } = parseQuery(value);
+        if (globs.length === 0 && !foldersOnly) {
+            return undefined;
+        }
+        const parts = words.map((word) => word.toLowerCase().replace(/\\/g, "/"));
+        // For `lib/`, folders named like `lib`, not all those in it.
+        const last = foldersOnly && !parts[parts.length - 1]?.includes("/") ? parts.pop() : "";
+        const shown: FileItem[] = [];
+        for (const item of this.items) {
+            const name = item.name.toLowerCase();
+            if (
+                item.action === undefined &&
+                !(foldersOnly && !itemIsDir(item)) &&
+                globs.every((glob) => matchesGlob(item.name, glob)) &&
+                parts.every((part) => name.includes(part)) &&
+                (!last || name.slice(name.lastIndexOf("/") + 1).includes(last))
+            ) {
+                shown.push({ ...item, alwaysShow: true });
+                if (shown.length >= MAX_SHOWN) {
+                    break;
+                }
+            }
+        }
+        return shown;
     }
 
     /** For `a.ts:12`, an item to open `a.ts` at line 12. */
@@ -1093,6 +1394,7 @@ class FileBrowser {
         const shown = this.itemsFor(this.current.value);
         this.current.keepScrollPosition = true;
         this.current.items = shown;
+        this.shownSearch = shown;
         this.current.activeItems = shown.filter(
             (item) => active && item.name === active.name && item.action === active.action,
         );
@@ -1111,6 +1413,8 @@ class FileBrowser {
             this.newFolder();
         } else if (button === this.searchButton) {
             this.toggleSearch();
+        } else if (button === this.contentsButton) {
+            this.toggleContents();
         } else if (button === this.sortButton) {
             this.changeSort();
         } else if (button === this.previewButton) {
@@ -1122,7 +1426,8 @@ class FileBrowser {
 
     onDidTriggerItemButton(event: vscode.QuickPickItemButtonEvent<FileItem>) {
         if (event.button === openToSideButton && !this.updating) {
-            this.openFile(this.path.append(event.item.name).uri, ViewColumn.Beside);
+            const { name, position } = event.item;
+            this.openFile(this.path.append(name).uri, ViewColumn.Beside, position);
         } else if (event.button === itemActionsButton && !this.updating) {
             if (this.choosing) {
                 this.askForFolder();
@@ -1142,7 +1447,7 @@ class FileBrowser {
             this.path = folder;
             this.file = this.pathHistory[this.path.id] || None;
         }
-        this.searching = false;
+        this.search = undefined;
         await this.update();
     }
 
@@ -1162,7 +1467,7 @@ class FileBrowser {
                 } else if ((item.fileType & FileType.File) === FileType.File) {
                     this.path.push(item.name);
                     this.file = None;
-                    this.searching = false;
+                    this.search = undefined;
                     this.inActions = true;
                     await this.update();
                 }
@@ -1177,7 +1482,7 @@ class FileBrowser {
             if (this.listed && !this.searching && item && item.action === undefined) {
                 this.pathHistory[this.path.id] = Some(item.name);
             }
-            this.searching = false;
+            this.search = undefined;
             this.file = this.path.pop();
             await this.update();
         }
@@ -1187,7 +1492,7 @@ class FileBrowser {
         if (this.inActions || this.updating || this.choosing) {
             return;
         }
-        this.searching = false;
+        this.search = undefined;
         await this.activeItem().match(
             async (item) => {
                 this.inActions = true;
@@ -1209,7 +1514,7 @@ class FileBrowser {
         }
         this.activeItem().ifSome((item) => {
             if (item.fileType !== undefined && (item.fileType & FileType.File) === FileType.File) {
-                this.openFile(this.path.append(item.name).uri, ViewColumn.Beside);
+                this.openFile(this.path.append(item.name).uri, ViewColumn.Beside, item.position);
             }
         });
     }
@@ -1264,7 +1569,7 @@ class FileBrowser {
             } else if (this.choosing) {
                 this.chooseFile(this.path.append(item.name).uri);
             } else {
-                this.openFile(this.path.append(item.name).uri);
+                this.openFile(this.path.append(item.name).uri, ViewColumn.Active, item.position);
             }
         });
     }
@@ -2079,6 +2384,7 @@ export function activate(context: vscode.ExtensionContext) {
     register("tabPrev", () => active.ifSome((active) => active.tabCompletion(false)));
     register("openToSide", () => active.ifSome((active) => active.openActiveToSide()));
     register("searchSubfolders", () => active.ifSome((active) => active.toggleSearch()));
+    register("searchContents", () => active.ifSome((active) => active.toggleContents()));
     register("changeSort", () => active.ifSome((active) => active.changeSort()));
     register("toggleDotfiles", () => active.ifSome((active) => active.toggleDotfiles()));
     register("togglePreview", () => active.ifSome((active) => active.togglePreview()));

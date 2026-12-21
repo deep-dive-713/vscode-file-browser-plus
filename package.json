@@ -89,7 +89,7 @@
                     }
                 },
                 "file-browser-plus.searchExclude": {
-                    "markdownDescription": "Names of files and folders to leave out when searching subfolders.",
+                    "markdownDescription": "Names of files and folders to leave out when searching subfolders or text in files.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -99,14 +99,19 @@
                         "node_modules"
                     ]
                 },
+                "file-browser-plus.searchUseIgnoreFiles": {
+                    "markdownDescription": "When searching subfolders or text in files, leave out what `.gitignore`, `.ignore` and `.rgignore` files list.",
+                    "type": "boolean",
+                    "default": true
+                },
                 "file-browser-plus.searchMaxItems": {
                     "markdownDescription": "Stop listing subfolders for a search after this many files and folders.",
                     "type": "number",
-                    "default": 10000,
+                    "default": 20000,
                     "minimum": 1
                 },
                 "file-browser-plus.searchTimeLimit": {
-                    "markdownDescription": "Stop listing subfolders for a search after this many seconds. `0` means no limit.",
+                    "markdownDescription": "Stop searching subfolders or text in files after this many seconds. `0` means no limit.",
                     "type": "number",
                     "default": 5,
                     "minimum": 0
@@ -198,6 +203,10 @@
             {
                 "command": "file-browser-plus.searchSubfolders",
                 "title": "File Browser Plus: Search Subfolders"
+            },
+            {
+                "command": "file-browser-plus.searchContents",
+                "title": "File Browser Plus: Search Text in Files"
             },
             {
                 "command": "file-browser-plus.goToPlace",
@@ -320,6 +329,11 @@
             {
                 "key": "ctrl+f",
                 "command": "file-browser-plus.searchSubfolders",
+                "when": "inFileBrowserPlus"
+            },
+            {
+                "key": "ctrl+g",
+                "command": "file-browser-plus.searchContents",
                 "when": "inFileBrowserPlus"
             },
             {

@@ -36,15 +36,17 @@ export class Preview {
     private running: Promise<void> = Promise.resolve();
 
     /** Show `uri` soon, unless something else is asked for before that. */
-    show(uri: Uri) {
+    show(uri: Uri, position?: vscode.Position) {
         const job = ++this.job;
         clearTimeout(this.timer);
         this.timer = setTimeout(() => {
-            this.running = this.running.then(() => this.open(uri, () => this.job !== job));
+            this.running = this.running.then(() =>
+                this.open(uri, position, () => this.job !== job),
+            );
         }, DELAY);
     }
 
-    private async open(uri: Uri, isStale: () => boolean) {
+    private async open(uri: Uri, position: vscode.Position | undefined, isStale: () => boolean) {
         try {
             if (isStale() || (await vscode.workspace.fs.stat(uri)).size > MAX_SIZE) {
                 return;
@@ -61,7 +63,12 @@ export class Preview {
                 };
                 pauseRecent(true);
             }
-            await vscode.window.showTextDocument(document, { preserveFocus: true, preview: true });
+            const selection = position && new vscode.Range(position, position);
+            await vscode.window.showTextDocument(document, {
+                preserveFocus: true,
+                preview: true,
+                selection,
+            });
         } catch {
             // Not a text file, or not readable. Opening it tells why.
         }
