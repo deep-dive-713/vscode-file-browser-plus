@@ -35,11 +35,12 @@ const kana = [
 ];
 
 const SPACE = " ";
+const ELLIPSIS = "…";
 /** The thinnest space. */
 const HAIR_SPACE = "\u200a";
 /** The description is drawn smaller than the name. */
 const DESCRIPTION_SCALE = 0.9;
-/** Longer names push the columns of their own line to the right, not those of all the others. */
+/** Longer names go on in a second line, so that the columns stay in place. */
 const MAX_NAME_WIDTH = 24000;
 const GAP = 900;
 /** About as much of a name as VS Code shows next to the buttons, in a window that is not narrow. */
@@ -153,16 +154,21 @@ export function restOfName(name: string): string | undefined {
   ) {
     return undefined;
   }
+  return name.slice(fittingLength(name, REST_START));
+}
+
+/** How many characters from the start of `name` are at most `maxWidth` wide. */
+function fittingLength(name: string, maxWidth: number): number {
   let width = 0;
-  let start = 0;
+  let length = 0;
   for (const char of name) {
     width += charWidth(char, "name");
-    if (width > REST_START) {
+    if (width > maxWidth) {
       break;
     }
-    start += char.length;
+    length += char.length;
   }
-  return name.slice(start);
+  return length;
 }
 
 /** Spaces that are `width` wide, as nearly as possible. */
@@ -188,23 +194,36 @@ export interface Row {
   cells: string[];
 }
 
+export interface AlignedRow {
+  /** Spaces to put at the end of the name. */
+  padding: string;
+  /** What to show after the name. */
+  text: string;
+  /** For a name that is too long for its column: how to show it in two lines. */
+  lines?: [string, string];
+}
+
 /**
  * The text to show after each name, so that the columns in `rightAligned` and the others line up,
  * and the spaces to put at the end of the name for that. They are not in the text, because VS Code
  * shows that again when the mouse is over it.
  */
-export function alignColumns(
-  rows: Row[],
-  rightAligned: number,
-): { padding: string; text: string }[] {
-  const nameWidths = rows.map((row) => textWidth(row.name, "name"));
+export function alignColumns(rows: Row[], rightAligned: number): AlignedRow[] {
+  const nameLines = rows.map(({ name }): AlignedRow["lines"] => {
+    if (textWidth(name, "name") <= MAX_NAME_WIDTH) {
+      return undefined;
+    }
+    const maxWidth = MAX_NAME_WIDTH - charWidth(ELLIPSIS, "name");
+    const length = fittingLength(name, maxWidth);
+    return [name.slice(0, length) + ELLIPSIS, name.slice(length)];
+  });
+  const nameWidths = rows.map((row, i) =>
+    textWidth(nameLines[i]?.[0] ?? row.name, "name"),
+  );
   const cellWidths = rows.map((row) =>
     row.cells.map((cell) => textWidth(cell, "description")),
   );
-  const nameColumn = nameWidths.reduce(
-    (max, width) => (width <= MAX_NAME_WIDTH ? Math.max(max, width) : max),
-    0,
-  );
+  const nameColumn = nameWidths.reduce((max, width) => Math.max(max, width), 0);
   // Where each column starts, counted from the end of the name column.
   const widths: number[] = [];
   for (const row of cellWidths) {
@@ -237,6 +256,6 @@ export function alignColumns(
         text += gap + cell;
       }
     });
-    return { padding, text };
+    return { padding, text, lines: nameLines[r] };
   });
 }

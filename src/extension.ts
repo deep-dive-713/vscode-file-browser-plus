@@ -363,6 +363,8 @@ class FileBrowser {
     this.file = file;
     this.pathHistory = { [this.path.id]: this.file };
     this.current = vscode.window.createQuickPick();
+    // Long names go on there.
+    this.current.matchOnDetail = true;
     this.current.buttons = [
       this.keysButton,
       this.actionsButton,

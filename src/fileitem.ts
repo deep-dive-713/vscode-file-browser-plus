@@ -8,7 +8,7 @@ import {
   Uri,
 } from "vscode";
 import { Action } from "./action";
-import { alignColumns, restOfName } from "./columns";
+import { AlignedRow, alignColumns, restOfName } from "./columns";
 import { dateFormatter } from "./dates";
 import { config, ConfigItem } from "./extension";
 import { iconOf } from "./icons";
@@ -116,20 +116,39 @@ function describeDot(item: FileItem) {
 }
 
 /**
- * Show `text` after the name and `padding`. If the name is too long to be seen, VS Code cuts it
+ * Show `text` after the name, for lists without columns. If the name is too long to be seen, VS Code cuts it
  * off, with all that follows, so show the rest of it in a second line.
  */
-export function describe(item: FileItem, text: string, padding = "") {
+export function describe(item: FileItem, text: string) {
   const label = item.plainLabel ?? item.label;
   const rest = restOfName(label.replace(/^\$\([^)]*\) /, ""));
   if (rest === undefined) {
-    item.label = label + padding;
+    item.label = label;
     item.description = text || NO_DESCRIPTION;
     item.detail = undefined;
   } else {
     item.label = label;
     item.description = NO_DESCRIPTION;
     item.detail = `…${rest}${text && "   "}${text}`;
+  }
+}
+
+/**
+ * Show the details in columns. A name that is too long for its column goes on in the second line,
+ * the most that VS Code has for an item.
+ */
+function describeInColumns(
+  item: FileItem,
+  { padding, text, lines }: AlignedRow,
+) {
+  const label = item.plainLabel ?? item.label;
+  const prefix = label.slice(0, label.length - item.name.length);
+  item.label = (lines ? prefix + lines[0] : label) + padding;
+  item.description = text || NO_DESCRIPTION;
+  item.detail = lines?.[1];
+  if (lines) {
+    // VS Code would hide it if the typed text is where the name was cut.
+    item.alwaysShow = true;
   }
 }
 
@@ -192,8 +211,8 @@ export function updateDescriptions(items: FileItem[]) {
     name: item.name,
     cells: cells(item, date),
   }));
-  alignColumns(rows, SIZE_COLUMN).forEach(({ padding, text }, i) =>
-    describe(files[i], text, padding),
+  alignColumns(rows, SIZE_COLUMN).forEach((row, i) =>
+    describeInColumns(files[i], row),
   );
   items.filter(isDot).forEach(describeDot);
 }
