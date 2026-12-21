@@ -25,9 +25,6 @@ function uriOf(tab: vscode.Tab): string | undefined {
     : undefined;
 }
 
-const allTabs = () =>
-  vscode.window.tabGroups.all.flatMap((group) => group.tabs);
-
 /** Shows files behind the list, and puts the editor back afterwards. */
 export class Preview {
   private timer?: NodeJS.Timeout;
@@ -37,7 +34,12 @@ export class Preview {
   private before?: {
     editor?: vscode.TextEditor;
     isPreview: boolean;
-    open: Set<string>;
+  };
+  /** The tab opened for the last preview. Undefined when the file already had a tab. */
+  private shown?: {
+    uri: string;
+    column?: vscode.ViewColumn;
+    isPreview: boolean;
   };
   /** The last preview that was started, to wait for it. */
   private running: Promise<void> = Promise.resolve();
@@ -71,18 +73,51 @@ export class Preview {
           editor: vscode.window.activeTextEditor,
           isPreview:
             !!vscode.window.tabGroups.activeTabGroup.activeTab?.isPreview,
-          open: new Set(allTabs().flatMap((tab) => uriOf(tab) ?? [])),
         };
         pauseRecent(true);
       }
       const selection = position && new vscode.Range(position, position);
+      const group = vscode.window.tabGroups.activeTabGroup;
+      const name = document.uri.toString();
+      const last = this.shown;
+      const hadTab = group.tabs.some((tab) => uriOf(tab) === name);
       await vscode.window.showTextDocument(document, {
         preserveFocus: true,
         preview: true,
         selection,
       });
+      if (last?.uri === name && last.column === group.viewColumn) {
+        return;
+      }
+      // VS Code reuses the tab only if `workbench.editor.enablePreview` is on.
+      await this.closeShown();
+      if (!hadTab) {
+        this.shown = { uri: name, column: group.viewColumn, isPreview: false };
+        this.shown.isPreview = !!this.shownTab()?.isPreview;
+      }
     } catch {
       // Not a text file, or not readable. Opening it tells why.
+    }
+  }
+
+  private shownTab(): vscode.Tab | undefined {
+    const shown = this.shown;
+    return vscode.window.tabGroups.all
+      .find((group) => group.viewColumn === shown?.column)
+      ?.tabs.find((tab) => uriOf(tab) === shown?.uri);
+  }
+
+  /** Close the tab of the last preview, unless it is `except` or the user has kept or edited it. */
+  async closeShown(except?: Uri, preserveFocus = true) {
+    const tab = this.shownTab();
+    const shown = this.shown;
+    this.shown = undefined;
+    if (!tab || !shown || shown.uri === except?.toString()) {
+      return;
+    }
+    const kept = tab.isPinned || (shown.isPreview && !tab.isPreview);
+    if (!kept && !tab.isDirty) {
+      await vscode.window.tabGroups.close(tab, preserveFocus);
     }
   }
 
@@ -109,14 +144,10 @@ export class Preview {
   }
 
   private async restore(
-    { editor, isPreview, open }: NonNullable<Preview["before"]>,
+    { editor, isPreview }: NonNullable<Preview["before"]>,
     preserveFocus: boolean,
   ) {
-    const isNew = (tab: vscode.Tab) => {
-      const uri = uriOf(tab);
-      return tab.isPreview && uri !== undefined && !open.has(uri);
-    };
-    await vscode.window.tabGroups.close(allTabs().filter(isNew), preserveFocus);
+    await this.closeShown(undefined, preserveFocus);
     if (editor) {
       await vscode.window.showTextDocument(editor.document.uri, {
         viewColumn: editor.viewColumn,

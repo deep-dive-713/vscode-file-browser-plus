@@ -1842,6 +1842,8 @@ class FileBrowser {
           await vscode.commands.executeCommand("vscode.open", uri, options);
         }
       })
+      // The last preview may be of another file than the opened one.
+      .finally(() => this.preview.closeShown(uri))
       .then(undefined, (error) =>
         vscode.window.showErrorMessage(
           `Can't open "${uri.fsPath}": ${errorMessage(error)}`,
