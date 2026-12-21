@@ -132,6 +132,9 @@ const MANY_ITEMS = 1000;
 const MAX_SHOWN = 5000;
 /** At most this many lines are listed when searching in files. */
 const MAX_MATCHES = 2000;
+/** At most this many folders are kept to go back to. */
+const MAX_HISTORY = 100;
+const isMac = process.platform === "darwin";
 
 /** An item for a line found in a file of `folder`, to open the file there. */
 function matchItem(match: ContentMatch, folder: Uri, text: string): FileItem {
@@ -173,6 +176,12 @@ class FileBrowser {
     file: Option<string>;
     items: FileItem[] = [];
     pathHistory: { [path: string]: Option<string> };
+    /** The folder listed last, and the folders to go back and forward to (like a web browser). */
+    private visited?: Path;
+    private backFolders: Path[] = [];
+    private forwardFolders: Path[] = [];
+    /** True while going back or forward, so that the move is not added to the history. */
+    private historyStep = false;
     inActions: boolean = false;
     keepAlive: boolean = false;
     private visible = false;
@@ -415,6 +424,16 @@ class FileBrowser {
     private keys(): Key[] {
         const up = { key: "←", does: "Up to the parent folder", run: () => this.stepOut() };
         const into = { key: "→", does: "Into the folder", run: () => this.stepIn() };
+        const back = {
+            key: isMac ? "Ctrl+-" : "Alt+←",
+            does: "Back to the folder before",
+            run: () => this.goBack(),
+        };
+        const forward = {
+            key: isMac ? "Ctrl+Shift+-" : "Alt+→",
+            does: "Forward again",
+            run: () => this.goForward(),
+        };
         const bookmarks = {
             key: "Ctrl+B",
             does: "Bookmarks and recent files",
@@ -426,7 +445,7 @@ class FileBrowser {
             run: () => this.changeSort(),
         };
         if (this.choosing) {
-            return [sort, bookmarks, up, into];
+            return [sort, bookmarks, up, into, back, forward];
         }
         return [
             {
@@ -464,6 +483,8 @@ class FileBrowser {
             bookmarks,
             up,
             into,
+            back,
+            forward,
             { key: "Tab", does: "Complete the name", run: () => this.tabCompletion(true) },
         ];
     }
@@ -522,6 +543,9 @@ class FileBrowser {
         this.current.busy = true;
         this.current.title = this.title();
         this.showHint();
+        if (!this.inActions) {
+            this.recordVisit();
+        }
 
         try {
             await this.loadItems(this.path.clone(), isStale);
@@ -1444,6 +1468,9 @@ class FileBrowser {
 
     async stepIntoFolder(folder: Path) {
         if (!this.path.equals(folder)) {
+            if (!this.inActions) {
+                this.rememberSelection();
+            }
             this.path = folder;
             this.file = this.pathHistory[this.path.id] || None;
         }
@@ -1475,13 +1502,62 @@ class FileBrowser {
         });
     }
 
+    /** Remember the selected item, to select it again when coming back to this folder. */
+    private rememberSelection() {
+        const item = this.current.activeItems[0];
+        if (this.listed && !this.searching && item && item.action === undefined) {
+            this.pathHistory[this.path.id] = Some(item.name);
+        }
+    }
+
+    /** Add the folder listed before to the back history when another folder is listed. */
+    private recordVisit() {
+        const here = this.path;
+        if (this.historyStep) {
+            this.historyStep = false;
+        } else if (this.visited && !this.visited.equals(here)) {
+            this.backFolders.push(this.visited);
+            if (this.backFolders.length > MAX_HISTORY) {
+                this.backFolders.shift();
+            }
+            this.forwardFolders = [];
+        }
+        this.visited = here.clone();
+    }
+
+    /** Go back to the folder listed before (Alt+←). */
+    goBack() {
+        return this.walkHistory(this.backFolders, this.forwardFolders);
+    }
+
+    /** Go forward to the folder left with `goBack()` (Alt+→). */
+    goForward() {
+        return this.walkHistory(this.forwardFolders, this.backFolders);
+    }
+
+    private async walkHistory(from: Path[], to: Path[]) {
+        if (this.updating || from.length === 0) {
+            return;
+        }
+        if (!this.inActions) {
+            this.rememberSelection();
+        }
+        const target = from.pop()!;
+        if (this.visited) {
+            to.push(this.visited);
+        }
+        this.historyStep = true;
+        this.inActions = false;
+        this.search = undefined;
+        this.path = target.clone();
+        this.file = this.pathHistory[this.path.id] || None;
+        await this.update();
+    }
+
     async stepOut() {
         this.inActions = false;
         if (!this.path.atTop()) {
-            const item = this.current.activeItems[0];
-            if (this.listed && !this.searching && item && item.action === undefined) {
-                this.pathHistory[this.path.id] = Some(item.name);
-            }
+            this.rememberSelection();
             this.search = undefined;
             this.file = this.path.pop();
             await this.update();
@@ -2379,6 +2455,8 @@ export function activate(context: vscode.ExtensionContext) {
     );
     register("stepIn", () => active.ifSome((active) => active.stepIn()));
     register("stepOut", () => active.ifSome((active) => active.stepOut()));
+    register("goBack", () => active.ifSome((active) => active.goBack()));
+    register("goForward", () => active.ifSome((active) => active.goForward()));
     register("actions", () => active.ifSome((active) => active.actions()));
     register("tabNext", () => active.ifSome((active) => active.tabCompletion(true)));
     register("tabPrev", () => active.ifSome((active) => active.tabCompletion(false)));

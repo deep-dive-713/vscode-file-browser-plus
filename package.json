@@ -189,6 +189,14 @@
                 "title": "File Browser Plus: Step Out"
             },
             {
+                "command": "file-browser-plus.goBack",
+                "title": "File Browser Plus: Back to the Folder Before"
+            },
+            {
+                "command": "file-browser-plus.goForward",
+                "title": "File Browser Plus: Forward Again"
+            },
+            {
                 "command": "file-browser-plus.actions",
                 "title": "File Browser Plus: Actions"
             },
@@ -273,6 +281,18 @@
             {
                 "key": "left",
                 "command": "file-browser-plus.stepOut",
+                "when": "inFileBrowserPlus"
+            },
+            {
+                "key": "alt+left",
+                "mac": "ctrl+-",
+                "command": "file-browser-plus.goBack",
+                "when": "inFileBrowserPlus"
+            },
+            {
+                "key": "alt+right",
+                "mac": "ctrl+shift+-",
+                "command": "file-browser-plus.goForward",
                 "when": "inFileBrowserPlus"
             },
             {
