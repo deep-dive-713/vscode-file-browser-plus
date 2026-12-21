@@ -22,7 +22,7 @@ export function canUseNodeFs(uri: Uri): boolean {
 }
 
 /** Read `lstat` (and the link target for symbolic links) of one entry. */
-export async function readDetails(
+async function readDetails(
   path: string,
 ): Promise<EntryDetails | undefined> {
   try {

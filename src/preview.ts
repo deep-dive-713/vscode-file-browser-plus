@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { Uri } from "vscode";
-import { config, ConfigItem } from "./extension";
+import { config, ConfigItem } from "./config";
 import { pauseRecent } from "./recent";
 
 /** Larger files take a while to open. */

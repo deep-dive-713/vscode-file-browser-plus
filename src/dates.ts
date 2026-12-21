@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { config, ConfigItem } from "./extension";
+import { config, ConfigItem } from "./config";
 
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 const HALF_YEAR = (365.25 / 2) * 24 * 60 * 60 * 1000;

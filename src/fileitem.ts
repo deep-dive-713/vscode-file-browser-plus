@@ -10,7 +10,7 @@ import {
 import { Action } from "./action";
 import { AlignedRow, alignColumns, restOfName } from "./columns";
 import { dateFormatter } from "./dates";
-import { config, ConfigItem } from "./extension";
+import { config, ConfigItem } from "./config";
 import { iconOf } from "./icons";
 import { ownerName } from "./owners";
 import { EntryDetails, isWindows, modeString, sizeString } from "./stat";
@@ -116,8 +116,8 @@ function describeDot(item: FileItem) {
 }
 
 /**
- * Show `text` after the name, for lists without columns. If the name is too long to be seen, VS Code cuts it
- * off, with all that follows, so show the rest of it in a second line.
+ * Show `text` after the name, for lists without columns. If the name is too long to be seen, VS
+ * Code cuts it off, with all that follows, so show the rest of it in a second line.
  */
 export function describe(item: FileItem, text: string) {
   const label = item.plainLabel ?? item.label;
@@ -201,7 +201,7 @@ function cells(item: FileItem, date: (time: number) => string): string[] {
 const SIZE_COLUMN = 3;
 
 /** Without a description, VS Code shows the whole path of an item that has a `resourceUri`. */
-export const NO_DESCRIPTION = " ";
+const NO_DESCRIPTION = " ";
 
 /** Build the `description` of all items of a folder, with the details in columns. */
 export function updateDescriptions(items: FileItem[]) {
@@ -281,6 +281,17 @@ export function itemIsDir(item: FileItem): boolean {
     return false;
   }
   return (item.fileType & FileType.Directory) === FileType.Directory;
+}
+
+export const isDotfile = (name: string) => /(^|\/)\./.test(name);
+
+/** Whether names that start with `.` are left out. Until the window is closed. */
+let areDotfilesHidden = false;
+
+export const dotfilesHidden = () => areDotfilesHidden;
+
+export function toggleDotfiles() {
+  areDotfilesHidden = !areDotfilesHidden;
 }
 
 const SORT_ORDERS = ["name", "modified", "size"] as const;

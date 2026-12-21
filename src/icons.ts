@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import * as FS from "fs";
 import * as OSPath from "path";
 import { FileType, ThemeIcon, Uri } from "vscode";
-import { setting } from "./extension";
+import { setting } from "./config";
 
 /** What to add to an item of a list to give it an icon. */
 export interface ItemIcon {

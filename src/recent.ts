@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import * as OS from "os";
 import * as OSPath from "path";
-import { config, ConfigItem } from "./extension";
+import { config, ConfigItem } from "./config";
 
 /** Paths, the latest first. */
 export interface Recent {

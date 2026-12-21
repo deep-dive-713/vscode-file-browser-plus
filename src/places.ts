@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import * as OS from "os";
 import * as OSPath from "path";
 import { Uri } from "vscode";
-import { config, ConfigItem } from "./extension";
+import { config, ConfigItem } from "./config";
 import { keyHint, showKeys } from "./hint";
 import { iconOf } from "./icons";
 import { Path } from "./path";
