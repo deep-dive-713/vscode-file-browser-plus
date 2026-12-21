@@ -145,6 +145,8 @@ const MAX_MATCHES = 2000;
 /** At most this many folders are kept to go back to. */
 const MAX_HISTORY = 100;
 const isMac = process.platform === "darwin";
+const BACK_KEY = isMac ? "Ctrl + -" : "Alt + ←";
+const FORWARD_KEY = isMac ? "Ctrl + Shift + -" : "Alt + →";
 
 /**
  * The folders to go back and forward to (like a web browser). Kept while the window is open, so
@@ -294,6 +296,15 @@ class FileBrowser {
     iconPath: new ThemeIcon("bookmark"),
     tooltip: "Bookmarks and recent files (Ctrl + B)",
   };
+  // The straight arrows are for ← and →, which go up and into folders.
+  backButton: QuickInputButton = {
+    iconPath: new ThemeIcon("discard"),
+    tooltip: `Back to the folder before (${BACK_KEY})`,
+  };
+  forwardButton: QuickInputButton = {
+    iconPath: new ThemeIcon("redo"),
+    tooltip: `Forward again (${FORWARD_KEY})`,
+  };
   stepOutButton: QuickInputButton = {
     iconPath: new ThemeIcon("arrow-left"),
     tooltip: "Go up to the parent folder (←)",
@@ -322,6 +333,8 @@ class FileBrowser {
       this.sortButton,
       this.previewButton,
       this.placesButton,
+      this.backButton,
+      this.forwardButton,
       this.stepOutButton,
       this.stepInButton,
     ];
@@ -471,12 +484,12 @@ class FileBrowser {
       run: () => this.stepIn(),
     };
     const back = {
-      key: isMac ? "Ctrl + -" : "Alt + ←",
+      key: BACK_KEY,
       does: "Back to the folder before",
       run: () => this.goBack(),
     };
     const forward = {
-      key: isMac ? "Ctrl + Shift + -" : "Alt + →",
+      key: FORWARD_KEY,
       does: "Forward again",
       run: () => this.goForward(),
     };
@@ -1620,6 +1633,10 @@ class FileBrowser {
       this.stepIn();
     } else if (button === this.stepOutButton) {
       this.stepOut();
+    } else if (button === this.backButton) {
+      this.goBack();
+    } else if (button === this.forwardButton) {
+      this.goForward();
     } else if (button === this.actionsButton) {
       this.actions();
     } else if (button === this.newFolderButton) {
