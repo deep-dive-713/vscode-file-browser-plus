@@ -136,6 +136,19 @@ const MAX_MATCHES = 2000;
 const MAX_HISTORY = 100;
 const isMac = process.platform === "darwin";
 
+/**
+ * The folders to go back and forward to (like a web browser). Kept while the window is open, so
+ * that Alt+← still works after the list was closed and opened again.
+ */
+const history = {
+    /** The folder listed last. */
+    visited: undefined as Path | undefined,
+    back: [] as Path[],
+    forward: [] as Path[],
+    /** The item selected in each folder when leaving it. */
+    selected: new Map<string, string>(),
+};
+
 /** An item for a line found in a file of `folder`, to open the file there. */
 function matchItem(match: ContentMatch, folder: Uri, text: string): FileItem {
     const item = new FileItem([match.file, FileType.File], folder);
@@ -176,10 +189,6 @@ class FileBrowser {
     file: Option<string>;
     items: FileItem[] = [];
     pathHistory: { [path: string]: Option<string> };
-    /** The folder listed last, and the folders to go back and forward to (like a web browser). */
-    private visited?: Path;
-    private backFolders: Path[] = [];
-    private forwardFolders: Path[] = [];
     /** True while going back or forward, so that the move is not added to the history. */
     private historyStep = false;
     inActions: boolean = false;
@@ -318,6 +327,9 @@ class FileBrowser {
 
     /** Resolves when the editor is as before a preview, unless `keepPreview` is true. */
     dispose(keepPreview = false): Promise<void> {
+        if (!this.inActions && !this.disposed) {
+            this.rememberSelection();
+        }
         const restored = this.preview.end(!keepPreview);
         this.disposed = true;
         clearTimeout(this.grepTimer);
@@ -1507,6 +1519,7 @@ class FileBrowser {
         const item = this.current.activeItems[0];
         if (this.listed && !this.searching && item && item.action === undefined) {
             this.pathHistory[this.path.id] = Some(item.name);
+            history.selected.set(this.path.id, item.name);
         }
     }
 
@@ -1515,24 +1528,24 @@ class FileBrowser {
         const here = this.path;
         if (this.historyStep) {
             this.historyStep = false;
-        } else if (this.visited && !this.visited.equals(here)) {
-            this.backFolders.push(this.visited);
-            if (this.backFolders.length > MAX_HISTORY) {
-                this.backFolders.shift();
+        } else if (history.visited && !history.visited.equals(here)) {
+            history.back.push(history.visited);
+            if (history.back.length > MAX_HISTORY) {
+                history.back.shift();
             }
-            this.forwardFolders = [];
+            history.forward = [];
         }
-        this.visited = here.clone();
+        history.visited = here.clone();
     }
 
     /** Go back to the folder listed before (Alt+←). */
     goBack() {
-        return this.walkHistory(this.backFolders, this.forwardFolders);
+        return this.walkHistory(history.back, history.forward);
     }
 
     /** Go forward to the folder left with `goBack()` (Alt+→). */
     goForward() {
-        return this.walkHistory(this.forwardFolders, this.backFolders);
+        return this.walkHistory(history.forward, history.back);
     }
 
     private async walkHistory(from: Path[], to: Path[]) {
@@ -1543,14 +1556,14 @@ class FileBrowser {
             this.rememberSelection();
         }
         const target = from.pop()!;
-        if (this.visited) {
-            to.push(this.visited);
+        if (history.visited) {
+            to.push(history.visited);
         }
         this.historyStep = true;
         this.inActions = false;
         this.search = undefined;
         this.path = target.clone();
-        this.file = this.pathHistory[this.path.id] || None;
+        this.file = Option.from(history.selected.get(this.path.id));
         await this.update();
     }
 
