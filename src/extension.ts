@@ -2961,8 +2961,15 @@ class FileBrowser {
       ? vscode.workspace.asRelativePath(this.path.uri, multiRoot)
       : this.path.fsPath;
     this.dispose();
-    await vscode.env.clipboard.writeText(path);
-    vscode.window.setStatusBarMessage(`Copied ${path}`, 3000);
+    try {
+      await vscode.env.clipboard.writeText(path);
+    } catch (error) {
+      vscode.window.showErrorMessage(
+        `Can't copy the path: ${errorMessage(error)}`,
+      );
+      return;
+    }
+    vscode.window.showInformationMessage(`Copied to the clipboard: ${path}`);
   }
 
   /** Open a terminal in the selected folder, or in the folder of the selected file. */
