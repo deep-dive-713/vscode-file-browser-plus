@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Run suites in a VS Code window each: bash test/run.sh [suite ...]. Without suites, all of them.
+# FBP_CODE: the VS Code program. FBP_WORK: where to write (test/.work).
+# FBP_NO_BUILD=1: use the last build, for running two of these at the same time.
+. "$(dirname "$0")/common.sh"
+ALL="2 4 12 20A 20B 21 23 25 26 27 28 29 30 31 32 33 34 35"
+if [ -z "${FBP_CODE:-}" ]; then
+  case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*) FBP_CODE="$LOCALAPPDATA/Programs/Microsoft VS Code/Code.exe" ;;
+    Darwin) FBP_CODE="/Applications/Visual Studio Code.app/Contents/MacOS/Electron" ;;
+    *) FBP_CODE=$(command -v code) ;;
+  esac
+fi
+[ -n "${FBP_NO_BUILD:-}" ] || bash "$ROOT/test/build.sh" >/dev/null || exit 1
+failed=0
+for suite in ${@:-$ALL}; do
+  case $suite in
+    20A | 20B) file=run20.js part=${suite#20} ;;
+    bench) file=bench.js part= ;;
+    *) file=run$suite.js part= ;;
+  esac
+  # A port of its own, so that two of these can run at the same time.
+  port=$((9300 + $(printf '%s' "$suite" | cksum | cut -d' ' -f1) % 600))
+  out=$WORK/out$suite.txt
+  ud=$WORK/ud$suite
+  rm -rf "$ud" "$out" "$out".*
+  locale=--locale=ja
+  [ "$suite" = 2 ] || [ "$suite" = 4 ] && locale=
+  env -u ELECTRON_RUN_AS_NODE FBP_PART=$part FBP_KEEP=1 FBP_PORT=$port \
+    FBP_FX="$(native "$WORK/fx")" FBP_OUT="$(native "$out")" \
+    FBP_BIG="${FBP_BIG:-$(native "$ROOT/node_modules")}" \
+    timeout 200 "$FBP_CODE" --user-data-dir="$(native "$ud")" \
+    --extensions-dir="$(native "$WORK/ex")" --skip-welcome --skip-release-notes \
+    --disable-workspace-trust --disable-gpu --remote-debugging-port=$port $locale \
+    --extensionDevelopmentPath="$(native "$WORK/dev")" \
+    --extensionTestsPath="$(native "$ROOT/test/suites/$file")" "$(native "$WORK/fx")" \
+    > "$WORK/log$suite.txt" 2>&1
+  if [ "$suite" = bench ]; then
+    cat "$out"
+    continue
+  fi
+  echo "run$suite: $(grep -c '^ok' "$out" 2>/dev/null) ok"
+  if grep -E '^(NG|EXC)' "$out" 2>/dev/null | cut -c1-600 | grep .; then
+    failed=1
+  elif ! grep -q '^ok' "$out" 2>/dev/null; then
+    tail -5 "$WORK/log$suite.txt"
+    failed=1
+  fi
+done
+exit $failed

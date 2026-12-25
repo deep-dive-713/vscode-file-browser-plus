@@ -1,0 +1,25 @@
+const vscode=require('vscode'),fs=require('fs'),path=require('path'),os=require('os');
+exports.run=async()=>{const log=[];const sleep=ms=>new Promise(r=>setTimeout(r,ms));const base=vscode.Uri.file(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'fbp33-')))).fsPath;const f=(...a)=>path.join(base,...a);
+const ck=(n,c,x)=>log.push((c?'ok ':'NG ')+n+(c?'':' '+JSON.stringify(x)));const until=async(g,ms=6000)=>{const t=Date.now();while(Date.now()-t<ms){if(await g())return true;await sleep(40)}return false};
+try{
+const list=await(await fetch(`http://127.0.0.1:${process.env.FBP_PORT}/json`)).json();const ws=new WebSocket(list.find(t=>t.type==='page'&&/workbench/.test(t.url)).webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);let id=0;const wt=new Map();ws.onmessage=e=>{const m=JSON.parse(e.data);wt.get(m.id)?.(m.result)};const send=(method,params)=>new Promise(r=>{wt.set(++id,r);ws.send(JSON.stringify({id,method,params}))});
+const dom=async e=>(await send('Runtime.evaluate',{expression:e,returnByValue:true})).result.value;
+const key=async(k,code,vk,modifiers=0,wait=500)=>{for(const type of ['rawKeyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key:k,code,windowsVirtualKeyCode:vk,modifiers});await sleep(wait)};const mark=(w)=>key('m','KeyM',77,2,w);
+const shot=async n=>{const r=await send('Page.captureScreenshot',{format:'png'});if(r?.data)fs.writeFileSync(process.env.FBP_OUT+'.'+n+'.png',Buffer.from(r.data,'base64'))};
+const w=(p,c='')=>{fs.mkdirSync(path.dirname(f(p)),{recursive:true});fs.writeFileSync(f(p),c)};
+for(const [n,k] of [['small/x',1],['big/in/x',50],['mid/x',10]])w(n,'x'.repeat(k*1024));w('f5.txt','f'.repeat(5*1024));w('f20.txt','f'.repeat(20*1024));
+await vscode.extensions.getExtension('deep-dive-713.file-browser-plus').activate();const m=require.cache[Object.keys(require.cache).find(k=>/out.extension\.js$/.test(k)&&/file-browser-plus/.test(k))].exports;const V=m._vscode;
+const asked=[];let answers=[];const real=V.window.showQuickPick;V.window.showQuickPick=async(items,o)=>{asked.push({items:items.map(i=>i.label??i),o});const a=answers.shift();return a&&items.find(i=>a.test(i.label??i))};const infos=[];V.window.showInformationMessage=async t=>{infos.push(t)};const errs=[];V.window.showErrorMessage=async t=>{errs.push(t)};
+const open=async()=>{m.active.value?.dispose();await sleep(200);await vscode.commands.executeCommand('file-browser-plus.open');await until(()=>m.active.value);const b=m.active.value;b.current.ignoreFocusOut=true;await b.stepIntoFolder(b.path.constructor.fromFilePath(base));await until(()=>!b.updating);await sleep(500);return b};
+const item=(b,n)=>b.items.find(i=>i.name===n),sel=async(b,n)=>{b.current.activeItems=[item(b,n)];await sleep(250)},marks=b=>[...b.marked].join(),act=b=>b.current.activeItems[0]?.name,settle=async b=>{await until(()=>!b.updating);await sleep(500)};
+
+const names=b=>b.items.map(i=>i.name).join();const b=await open();const total=async()=>{await sel(b,'.');await key('u','KeyU',85,2,0);await until(()=>/^Σ/.test(item(b,'.').extraDescription??''));await sleep(500)};
+const byName=names(b);ck('by name first',byName==='.,..,big,mid,small,f5.txt,f20.txt',byName);
+await b.changeSort();await settle(b);await b.changeSort();await settle(b);ck('largest, not calculated: folders last',names(b)==='.,..,f20.txt,f5.txt,big,mid,small',names(b));
+await sel(b,'mid');await key('u','KeyU',85,2);await until(()=>/^Σ/.test(item(b,'mid').extraDescription??''));await sleep(400);ck('one folder calculated: moves to its place, stays selected',names(b)==='.,..,f20.txt,mid,f5.txt,big,small'&&act(b)==='mid',[names(b),act(b)]);
+await total();const want='.,..,big,f20.txt,mid,f5.txt,small';ck('all calculated: by size, files and folders mixed',names(b)===want&&act(b)==='.',[names(b),act(b)]);
+const rows=JSON.parse(await dom(`JSON.stringify([...document.querySelectorAll('.quick-input-list .monaco-list-row .label-name')].map(r=>r.textContent.trim()))`));ck('  also on the screen',rows.join()===want,rows);await shot('sorted');
+await b.stepIntoFolder(b.path.append('big'));await settle(b);ck('size of a deeper folder is known without calculating',item(b,'in').extraDescription==='Σ 50K (1 file)'&&/Σ 50K/.test(item(b,'.').description),[item(b,'in').extraDescription,item(b,'.').description]);await total();ck('order kept in a folder',names(b)==='.,..,in',names(b));await b.stepOut();await settle(b);ck('and when back',names(b)===want&&act(b)==='big',[names(b),act(b)]);
+await b.changeSort();await settle(b);ck('by name again',names(b)===byName,names(b));await total();ck('by name: calculating does not move anything',names(b)===byName,names(b));
+await b.changeSort();await settle(b);await b.changeSort();await settle(b);ck('sorting after calculating',names(b)===want&&act(b)==='big',[names(b),act(b)]);await b.changeSort();
+ck('no errors',errs.length===0,errs);m.active.value?.dispose()}catch(e){log.push('EXC '+e.stack)}fs.writeFileSync(process.env.FBP_OUT,log.join('\n')+'\n');fs.rmSync(base,{recursive:true,force:true})};

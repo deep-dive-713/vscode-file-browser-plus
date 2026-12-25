@@ -1,0 +1,4 @@
+const vscode=require('vscode'),fs=require('fs');
+exports.activate=async()=>{let n=0;vscode.window.tabGroups.onDidChangeTabs(e=>{for(const t of e.opened)if(t.label==='File Browser Plus')n++});const s=ms=>new Promise(r=>setTimeout(r,ms));let o='';
+try{await s(1500);await vscode.commands.executeCommand('file-browser-plus.open');await s(3500);await vscode.commands.executeCommand('file-browser-plus.showKeys');await s(500);await vscode.commands.executeCommand('file-browser-plus.closeKeys');await s(300);await vscode.commands.executeCommand('file-browser-plus.changeSort');await s(500);await vscode.commands.executeCommand('file-browser-plus.togglePreview');await s(500);await vscode.commands.executeCommand('file-browser-plus.searchSubfolders');await s(800);o='measured '+n+', all commands ran'}catch(e){o='ERR '+e}
+fs.appendFileSync(process.env.FBP_OUT,o+'\n');await s(300);vscode.commands.executeCommand('workbench.action.quit')};

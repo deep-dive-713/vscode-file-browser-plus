@@ -1,0 +1,8 @@
+// Compare folderSize() with a plain count: node test/folder-size.js <folder>... (after test/build.sh)
+const M=require('module'),o=M._load;M._load=(r,...a)=>r==='vscode'?{version:'1.151.0',workspace:{getConfiguration:()=>({get(){}})},env:{},ThemeIcon:class{},ThemeColor:class{},FileType:{}}:o(r,...a);
+const {folderSize}=require(require('path').join(process.env.FBP_WORK||require('path').join(__dirname,'.work'),'dev','stat.js')),fs=require('fs'),path=require('path');
+const ref=(d,M)=>{let b=0,n=0;for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);if(e.isDirectory()){const r=ref(p,M);b+=r[0];n+=r[1]}else if(e.isFile()){b+=fs.lstatSync(p).size;n++}}M.set(d,[b,n]);return [b,n]};
+(async()=>{for(const d of process.argv.slice(2)){const M=new Map();const [b,n]=ref(d,M);const r=await folderSize(d,60000,()=>false);let bad=0;for(const s of r.subfolders){const w=M.get(s.path);if(!w||w[0]!==s.bytes||w[1]!==s.files)bad++}
+console.log(path.basename(d),r.bytes===b&&r.files===n?'total ok':'TOTAL WRONG',r.subfolders.length===M.size-1?'folders ok':'FOLDERS WRONG','wrong subfolders:',bad,'of',r.subfolders.length);
+const c=await folderSize(d,60000,()=>true);console.log('  cancelled:',c.cancelled);const real=Date.now;let k=0;Date.now=()=>real()+(k++>20?1e6:0);const t=await folderSize(d,1000,()=>false);Date.now=real;console.log('  time limit:',t.timedOut,t.subfolders.every(s=>{const w=M.get(s.path);return s.timedOut?s.bytes<=w[0]:s.bytes===w[0]}),t.subfolders.length)}
+const m=await folderSize('C:/does/not/exist',1000,()=>false);console.log('missing:',m.bytes,m.unreadable,m.timedOut)})();
