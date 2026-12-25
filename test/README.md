@@ -13,6 +13,7 @@ wsl -e bash test/wsl.sh 4 12 # in Linux under WSL, after test/build.sh
 ```
 
 - `FBP_CODE` is the VS Code program, if it is not where `run.sh` looks for it.
-- Everything is written to `test/.work`, or to `FBP_WORK`.
+- The build goes to `test/.work` (`FBP_WORK`), and what the VS Code windows write to a temporary
+  folder (`FBP_RUNS`).
 - To run two at the same time, build once, then run each with `FBP_NO_BUILD=1`.
 - Suites 2 and 4 expect English, the others Japanese, as VS Code is started with `--locale=ja`.
