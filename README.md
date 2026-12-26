@@ -8,9 +8,7 @@ This is a fork of [File Browser](https://github.com/bodil/vscode-file-browser)
 [Helm](https://emacs-helm.github.io/helm/) file selector. What differs from the original is listed
 in the [change log](CHANGELOG.md).
 
-![screenshot](images/file-browser.gif)
-
-_This recording is from the original File Browser. File Browser Plus shows more next to each name._
+![Listing a folder, adding up its size, marking two files, and searching subfolders](images/file-browser.gif)
 
 ## Getting started
 
