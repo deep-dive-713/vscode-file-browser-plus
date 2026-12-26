@@ -34,6 +34,8 @@ for suite in ${@:-$ALL}; do
     continue
   fi
   echo "run$suite: $(grep -c '^ok' "$out" 2>/dev/null) ok"
+  # How close the timed checks are to their limits.
+  grep -E '^ok .*\([0-9]+ ms\)' "$out" 2>/dev/null
   if grep -E '^(NG|EXC)' "$out" 2>/dev/null | cut -c1-600 | grep .; then
     failed=1
   elif ! grep -q '^ok' "$out" 2>/dev/null; then
