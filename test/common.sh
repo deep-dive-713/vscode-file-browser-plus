@@ -20,3 +20,7 @@ if [ -z "${FBP_CODE:-}" ]; then
     *) FBP_CODE=$(command -v code) ;;
   esac
 fi
+# The program in the macOS app was Electron in older versions, and has another name in newer ones.
+case "$FBP_CODE" in
+  */Contents/MacOS/Electron) [ -x "$FBP_CODE" ] || FBP_CODE=$(ls -d "${FBP_CODE%/*}"/* | head -1) ;;
+esac
