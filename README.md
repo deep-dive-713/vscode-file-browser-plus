@@ -1,79 +1,201 @@
 # File Browser Plus
 
-An integrated, keyboard driven file selector for VS Code, inspired by Emacs's
-[Helm](https://emacs-helm.github.io/helm/) file selector, with some of the details you get from
-Emacs's dired.
+An integrated, keyboard driven file selector for VS Code, with details and file operations like
+those of Emacs's dired: permissions, owners, sizes, `chmod`, marking several files, and more.
 
-This is a fork of [File Browser](https://github.com/bodil/vscode-file-browser) (`bodil.file-browser`)
-by Bodil Stokke. The original features are unchanged; the additions are listed below.
+This is a fork of [File Browser](https://github.com/bodil/vscode-file-browser)
+(`bodil.file-browser`) by Bodil Stokke, which was inspired by Emacs's
+[Helm](https://emacs-helm.github.io/helm/) file selector. What differs from the original is listed
+in the [change log](CHANGELOG.md).
 
-![screenshot](images/file-browser.gif)
+![Listing a folder, adding up its size, marking two files, and searching subfolders](images/file-browser.gif)
+
+## Getting started
+
+Press `Ctrl + O` (`Cmd + O` on macOS), or click the folder icon at the top of the Explorer. The list
+starts in the folder of the file you are editing, or else in your workspace or home folder.
+
+- Type a part of a name and press `Enter` to open the best match. `Tab` completes the name.
+- `→` goes into a folder, and `←` goes up to its parent.
+- `Ctrl + A`, or `→` on a file, lists what you can do with the selected item.
+- `Ctrl + H` lists all the keys. Everything can be done with the mouse, too.
+
+`Ctrl + O` replaces the file dialog of VS Code. To use another key, such as `C-x C-f` if you're an
+Emacs expat, put this in your `keybindings.json` (on macOS, with `cmd+o`):
+
+```json
+[
+  { "key": "ctrl+o", "command": "-file-browser-plus.open" },
+  { "key": "ctrl+x ctrl+f", "command": "file-browser-plus.open" }
+]
+```
+
+The first time you open the list, a tab appears for a moment to measure the font, so that the
+columns line up. Run "File Browser Plus: Line Up Columns Again" after you change the font.
 
 ## Features
 
-From the original File Browser:
+### Go to files and folders
 
-- A fully keyboard driven file open dialog: bind `file-browser-plus.open` to `Ctrl+O` (or
-  `C-x C-f` if you're an Emacs expat) and enjoy the lack of OS file dialog clutter.
-- Start typing a file name to quickly find it in the current folder. Use `Tab` to autocomplete.
-- Automatically create files and folders just by typing their names and selecting the option that
-  appears.
-- Easy navigation in and out of folders by using the left and right arrow keys.
-- Navigate to your home folder by typing `~/` into the search box, or step up to the parent folder
-  by typing `../`.
-- Perform file operations like rename and delete by stepping into a file with the right arrow key,
-  or by hitting `Ctrl+A` on any file or folder.
+- **Type a path.** `~/` is your home folder and `../` the parent folder. You can also type or paste
+  an absolute path, including other drives and `\\server\share\` on Windows.
+- **Open at a line.** Type `name:line` or `name:line:column`, as error messages show it.
+- **Create files and folders.** Type a new name and choose "Open as new file". A new name ending
+  with `/` offers to create that folder. There is a button for new folders, too.
+- **Go back and forward** between the folders you visited, like in a web browser.
+- **Bookmarks.** Bookmark a file or folder from its actions. Open it with `Ctrl + B`, or by typing
+  its name and a `/`. `@/` is your workspace folder from the start. `Ctrl + B` also lists recent
+  folders, recent files, and the folders of a multi-root workspace.
+- **Any kind of file.** Images, notebooks and other files that are not text open in their own
+  editors.
 
-Added in File Browser Plus:
+### Search
 
-- Names with numbers are sorted in natural order (`Example_2` comes before `Example_10`).
-- Each entry shows its permissions (`drwxr-xr-x`), its size (`4.0K`, like `ls -lh`) and, for
-  symbolic links, where the link points to. Each can be turned off in the settings. Permissions
-  are not shown on Windows.
-- Change permissions from the actions (`Ctrl+A`): enter an octal mode (`755`) or a symbolic one
-  (`u+x,go-w`), like `chmod`. Not available on Windows. For a folder, choose whether to change
-  only the folder, the folder and everything under it (like `chmod -R`; symbolic links are
-  skipped), or items checked from a list of what is inside the folder. A symbolic mode is worked
-  out from each item's own permissions, so `a+X` adds `x` only to folders and executables. As with
-  GNU `chmod`, setuid and setgid on folders are kept unless the mode names them (`g-s`).
-- Create a folder in the listed folder with the "New folder" button in the title bar, the
-  `file-browser-plus.newFolder` command, or from the actions. Use `/` to create nested folders.
-- Create a new file from the actions, too.
-- Folder sizes are not calculated while listing, to keep the list fast. Choose "Calculate folder
-  size" in the actions of a folder to add up its size in the background. The result is shown next
-  to the folder until the browser is closed. It stops when you list another folder or after
-  `file-browser-plus.folderSizeTimeLimit` seconds (10 by default), and then shows the size found
-  so far.
-- Files have an "Open to the side" button, and there is a `file-browser-plus.openToSide` command
-  to bind to a key.
-- `Enter` opens the existing file whose name best matches. "Open as new file" is selected only when
-  no name contains the text.
+- **Search subfolders** by name with `Ctrl + F`. Type parts of a path, a pattern such as `*.ts`, or
+  end with `/` to find folders only. Recent files come first.
+- **Search text in files** with `Ctrl + G`. `Enter` opens the file at the line. Add a pattern such
+  as `*.ts` to look in those files only. Capitals matter only if you type some.
 
-Permissions, sizes and link targets are read with Node.js directly, so they are shown only for
-files on disk (including the remote side of Remote - SSH and WSL, where the extension runs).
+Both use the ripgrep that comes with VS Code where they can, and leave out `node_modules`, `.git`
+and what your ignore files list. You can change this, and the limits on time and number of items, in
+the settings.
+
+### See details
+
+- Permissions (`drwxr-xr-x`), owner, group, size (`4.0K`), date and link target are shown in
+  columns. Each can be turned off. Permissions, owner and group are not shown on Windows. An owner
+  or group is shown as a number where its name can't be looked up.
+- Files have the icons of your file icon theme in VS Code 1.108 or later.
+- `Ctrl + S` sorts by name, newest or largest. Names with numbers are in natural order (`Example_2`
+  comes before `Example_10`).
+- `Ctrl + D` changes the date format, with examples to choose from, or your own.
+- `Ctrl + P` previews the selected text file in the editor while you move through the list.
+- `Ctrl + I` hides or shows dotfiles.
+- `Ctrl + U` adds up the size of the selected folder in the background. On `.`, it does so for every
+  folder in the list. The sizes are kept until you close the list, and are used for sorting.
+- The list is updated when something in the folder changes.
+
+### Work on files and folders
+
+`Ctrl + A` lists the actions on the selected item:
+
+- Open, open to the side, open with another editor, or compare with another file.
+- Copy, move, duplicate, rename or delete. To copy or move, go to the target folder and choose "Copy
+  … here" or "Move … here". If the name is taken, you can use another name or overwrite.
+- Open a folder, also in a new window, or add it to the workspace.
+- Change permissions, or calculate the size of a folder.
+- Copy the full or relative path, open a terminal there, or show the item in the file manager of
+  your system.
+
+To act on several items, mark them with `Ctrl + M` and press `Ctrl + A`. You can copy, move, delete
+or measure them together.
+
+Deleted items go to the trash. Where there is none, such as over SSH, you are asked before anything
+is deleted permanently. Open editors follow files that you rename or move, except when a move goes
+to another disk.
+
+`Ctrl + Shift + S` (`Cmd + Shift + S` on macOS) in a new, unsaved file lets you choose its folder
+from the list, instead of in the "Save As" dialog. There is also a button at the top right of the
+editor.
+
+### Change permissions
+
+"Change permissions" takes an octal mode (`755`) or a symbolic one (`u+x,go-w`), like `chmod`. It is
+not available on Windows.
+
+For a folder, choose whether to change only the folder, the folder and everything under it (like
+`chmod -R`), or items checked from a list of what is inside. Before a recursive change, you are told
+how many items it affects. Symbolic links inside the folder are skipped.
+
+A symbolic mode is worked out from each item's own permissions, so `a+X` adds `x` only to folders
+and executables. As with GNU `chmod`, setuid and setgid on folders are kept unless the mode names
+them (`g-s`).
+
+## Keys
+
+These work while the list is open. On macOS, they use `Ctrl` too, except where noted.
+
+| Key                  | macOS                          | What it does                                         |
+| -------------------- | ------------------------------ | ---------------------------------------------------- |
+| `Enter`              |                                | Open the file, or go into the folder                 |
+| `→`                  |                                | Go into the folder, or list the actions on the file  |
+| `←`                  |                                | Go up to the parent folder, or back from the actions |
+| `Alt + ←`, `Alt + →` | `Ctrl + -`, `Ctrl + Shift + -` | Go back and forward                                  |
+| `Tab`, `Shift + Tab` |                                | Complete the name, or go through the matches         |
+| `Ctrl + Enter`       | `Cmd + Enter`                  | Open the file to the side                            |
+| `Ctrl + A`           |                                | Actions on the selected or marked items              |
+| `Ctrl + B`           |                                | Bookmarks and recent items (`Delete` removes one)    |
+| `Ctrl + D`           |                                | Change the date format                               |
+| `Ctrl + F`           |                                | Search subfolders: on/off                            |
+| `Ctrl + G`           |                                | Search text in files: on/off                         |
+| `Ctrl + H`           |                                | List the keys                                        |
+| `Ctrl + I`           |                                | Hide or show dotfiles                                |
+| `Ctrl + M`           |                                | Mark or unmark                                       |
+| `Ctrl + P`           |                                | Preview: on/off                                      |
+| `Ctrl + S`           |                                | Sort by name, newest or largest                      |
+| `Ctrl + U`           |                                | Calculate the size of a folder or the marked items   |
+
+All of them can be changed in the keyboard shortcuts of VS Code. Use the context key
+`inFileBrowserPlus` for keys that should work only while the list is open.
 
 ## Settings
 
-| Setting                                 | Default | Meaning                                        |
-| --------------------------------------- | ------- | ---------------------------------------------- |
-| `file-browser-plus.showPermissions`     | `true`  | Show permissions such as `drwxr-xr-x`          |
-| `file-browser-plus.showSize`            | `true`  | Show file sizes                                |
-| `file-browser-plus.showLinkTarget`      | `true`  | Show where symbolic links point to             |
-| `file-browser-plus.folderSizeTimeLimit` | `10`    | Seconds before a folder size calculation stops |
+All names start with `file-browser-plus.`.
 
-The settings of the original extension (`hideDotfiles`, `hideIgnoredFiles` and so on) are
-available under `file-browser-plus.` as well. Both extensions can be installed at the same time,
-as the commands, settings and the `inFileBrowserPlus` context key have their own names.
+### What is shown
+
+| Setting           | Default  | Meaning                                                                 |
+| ----------------- | -------- | ----------------------------------------------------------------------- |
+| `showPermissions` | `true`   | Show permissions such as `drwxr-xr-x` (not on Windows)                  |
+| `showOwner`       | `true`   | Show the owner and the group (not on Windows)                           |
+| `showSize`        | `true`   | Show file sizes                                                         |
+| `showModified`    | `true`   | Show when each item was last changed                                    |
+| `showLinkTarget`  | `true`   | Show where symbolic links point to                                      |
+| `dateFormat`      | `"auto"` | How to write dates: `auto` is like `ls -l`, or such as `yyyy-MM-dd`     |
+| `sortBy`          | `"name"` | How to sort at first: `name`, `modified` or `size`                      |
+| `previewFiles`    | `false`  | Preview the selected file from the start                                |
+| `recentMaxItems`  | `10`     | How many recent folders, and files, to list. `0` stops remembering them |
+
+### Bookmarks, search and folder sizes
+
+| Setting                | Default                         | Meaning                                                     |
+| ---------------------- | ------------------------------- | ----------------------------------------------------------- |
+| `places`               | `{ "@": "${workspaceFolder}" }` | The bookmarks: names, and the paths of files or folders     |
+| `searchExclude`        | `[".git", "node_modules"]`      | Names to leave out of searches                              |
+| `searchUseIgnoreFiles` | `true`                          | Leave out what `.gitignore`, `.ignore` and `.rgignore` list |
+| `searchMaxItems`       | `20000`                         | List at most this many items when searching subfolders      |
+| `searchTimeLimit`      | `5`                             | Seconds before a search stops. `0` means no limit           |
+| `folderSizeTimeLimit`  | `10`                            | Seconds before a folder size stops. `0` means no limit      |
+
+### Dotfiles and ignored files
+
+These are from the original File Browser.
+
+| Setting              | Default                                         | Meaning                                                                   |
+| -------------------- | ----------------------------------------------- | ------------------------------------------------------------------------- |
+| `hideDotfiles`       | `true`                                          | While you type, leave out dotfiles that don't match                       |
+| `hideIgnoredFiles`   | `false`                                         | While you type, leave out ignored files that don't match                  |
+| `labelIgnoredFiles`  | `false`                                         | Label ignored files. Needs `hideIgnoredFiles`                             |
+| `removeIgnoredFiles` | `false`                                         | Never list what the first two settings hide, even if it matches           |
+| `ignoreFileTypes`    | `[".gitignore", ".npmignore", ".vscodeignore"]` | Ignore files to look for, in this order. Only the first one found is used |
+
+## Good to know
+
+- Details, sorting by date or size, permissions and folder sizes work only for files on a disk. That
+  includes the other computer with Remote - SSH, and WSL, where the extension runs on that side.
+- To copy settings and keys from the original File Browser, change `file-browser.` to
+  `file-browser-plus.` and `inFileBrowser` to `inFileBrowserPlus`. Both extensions can be installed
+  at the same time.
 
 ## Credits
 
 Based on [File Browser](https://github.com/bodil/vscode-file-browser) by Bodil Stokke. It also
 includes changes adapted from pull requests to the original repository:
 
-- [#57](https://github.com/bodil/vscode-file-browser/pull/57) by niontrix: fix the folder name
-  being repeated when stepping into a folder with `Tab`
-- [#53](https://github.com/bodil/vscode-file-browser/pull/53) by carlosflorencio: open a file to
-  the side from a button or a command
+- [#57](https://github.com/bodil/vscode-file-browser/pull/57) by niontrix: fix the folder name being
+  repeated when stepping into a folder with `Tab`
+- [#53](https://github.com/bodil/vscode-file-browser/pull/53) by carlosflorencio: open a file to the
+  side from a button or a command
 - [#24](https://github.com/bodil/vscode-file-browser/pull/24) by rbadapanda: fewer keystrokes for
   opening existing files, new files from the actions, activation on startup
 
