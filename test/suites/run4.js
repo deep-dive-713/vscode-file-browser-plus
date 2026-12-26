@@ -2,7 +2,7 @@ const vscode = require('vscode'), fs = require('fs'), path = require('path'), os
 exports.run = async () => {
     const log = []; let bad = 0;
     const ck = (n, c, x = '') => { if (!c) bad++; log.push((c ? 'ok ' : 'NG ') + n + ' ' + (c ? '' : JSON.stringify(x))); };
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms * (process.env.FBP_SLOW || 1)));
     const until = async (f, ms = 5000) => { const t = Date.now(); while (Date.now() - t < ms) { if (f()) return true; await sleep(20); } return false; };
     const win = process.platform === 'win32', mac = process.platform === 'darwin';
     const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fbp4-')));

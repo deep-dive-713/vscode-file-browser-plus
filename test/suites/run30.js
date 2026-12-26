@@ -1,5 +1,5 @@
 const vscode=require('vscode'),fs=require('fs'),path=require('path'),os=require('os');
-exports.run=async()=>{const log=[];const sleep=ms=>new Promise(r=>setTimeout(r,ms));const base=vscode.Uri.file(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'fbp30-')))).fsPath;const f=(...a)=>path.join(base,...a);
+exports.run=async()=>{const log=[];const sleep=ms=>new Promise(r=>setTimeout(r,ms*(process.env.FBP_SLOW||1)));const base=vscode.Uri.file(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'fbp30-')))).fsPath;const f=(...a)=>path.join(base,...a);
 const ck=(n,c,x)=>log.push((c?'ok ':'NG ')+n+(c?'':' '+JSON.stringify(x)));const until=async(g,ms=6000)=>{const t=Date.now();while(Date.now()-t<ms){if(await g())return true;await sleep(40)}return false};
 try{
 const list=await(await fetch(`http://127.0.0.1:${process.env.FBP_PORT}/json`)).json();const ws=new WebSocket(list.find(t=>t.type==='page'&&/workbench/.test(t.url)).webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);let id=0;const wt=new Map();ws.onmessage=e=>{const m=JSON.parse(e.data);wt.get(m.id)?.(m.result)};const send=(method,params)=>new Promise(r=>{wt.set(++id,r);ws.send(JSON.stringify({id,method,params}))});
@@ -15,7 +15,7 @@ const item=(b,n)=>b.items.find(i=>i.name===n),sel=async(b,n)=>{b.current.activeI
 let b=await open();await sel(b,'a.txt');await mark();ck('Ctrl+M marks and goes on',marks(b)==='a.txt'&&act(b)==='b.txt',[marks(b),act(b)]);await mark();ck('second',marks(b)==='a.txt,b.txt'&&act(b)==='c.txt',[marks(b),act(b)]);
 await shot('marked');let s=await dom(`document.querySelector('.quick-input-widget').innerText`);ck('told how many',/2.marked,.Ctrl.\+.A:.actions/.test(s),s);ck('check shown',(await dom(`document.querySelectorAll('.quick-input-list .codicon-check').length`))>=2);
 await sel(b,'a.txt');await mark();ck('again: unmarked',marks(b)==='b.txt'&&item(b,'a.txt').iconPath.id!=='check',marks(b));
-await sel(b,'a.txt');for(let i=0;i<4;i++)await mark(20);await sleep(700);ck('pressed fast: each once',marks(b)==='a.txt,c.txt,d.txt'||marks(b).split(',').sort().join()==='a.txt,c.txt,d.txt',marks(b));ck('  and the next is selected',act(b)==='e.txt',act(b));
+await sel(b,'a.txt');for(let i=0;i<4;i++)await mark(20/(process.env.FBP_SLOW||1));await sleep(700);ck('pressed fast: each once',marks(b)==='a.txt,c.txt,d.txt'||marks(b).split(',').sort().join()==='a.txt,c.txt,d.txt',marks(b));ck('  and the next is selected',act(b)==='e.txt',act(b));
 b.onDidTriggerItemButton({item:item(b,'d1'),button:item(b,'d1').buttons.find(x=>/Mark/.test(x.tooltip))});await sleep(400);ck('row button marks',b.marked.has('d1')&&act(b)==='d1',[marks(b),act(b)]);
 await b.update();await settle(b);ck('kept when listed again',b.marked.size===4&&item(b,'d1').iconPath.id==='check',marks(b));
 b.current.value='e.t';await sleep(400);await mark();ck('while typing',b.marked.has('e.txt')&&b.current.value==='e.t',[marks(b),b.current.value]);b.current.value='';await sleep(300);

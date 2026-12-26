@@ -31,6 +31,8 @@ jobs:
     env:
       # A fixed version, so that a new VS Code doesn't break the tests of an unrelated change.
       VSCODE_VERSION: 1.151.1
+      # The Macs take longer to react than the pauses in the suites allow for.
+      FBP_SLOW: ${{ startsWith(matrix.os, 'macos') && 2 || 1 }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

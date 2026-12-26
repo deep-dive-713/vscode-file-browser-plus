@@ -17,14 +17,15 @@ for suite in ${@:-$ALL}; do
   out=$RUNS/out$suite.txt
   ud=$RUNS/ud$suite
   rm -rf "$ud" "$out" "$out".*
+  # Without the Git extension, as it asks about the repository around the listed files.
   locale=--locale=ja
   [ "$suite" = 2 ] || [ "$suite" = 4 ] && locale=
-  timeout 200 env -u ELECTRON_RUN_AS_NODE FBP_PART=$part FBP_KEEP=1 FBP_PORT=$port \
+  timeout $((200 * ${FBP_SLOW:-1})) env -u ELECTRON_RUN_AS_NODE FBP_PART=$part FBP_KEEP=1 FBP_PORT=$port \
     FBP_FX="$(native "$WORK/fx")" FBP_OUT="$(native "$out")" \
     FBP_BIG="${FBP_BIG:-$(native "$ROOT/node_modules")}" \
     "$FBP_CODE" --user-data-dir="$(native "$ud")" \
     --extensions-dir="$(native "$RUNS/ex")" --skip-welcome --skip-release-notes \
-    --disable-workspace-trust --disable-gpu --remote-debugging-port=$port $locale \
+    --disable-workspace-trust --disable-gpu --disable-extension=vscode.git --remote-debugging-port=$port $locale \
     --extensionDevelopmentPath="$(native "$WORK/dev")" \
     --extensionTestsPath="$(native "$ROOT/test/suites/$file")" "$(native "$WORK/fx")" \
     > "$RUNS/log$suite.txt" 2>&1

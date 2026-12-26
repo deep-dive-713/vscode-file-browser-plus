@@ -1,5 +1,5 @@
 const vscode=require('vscode'),fs=require('fs'),path=require('path'),os=require('os');
-exports.run=async()=>{const log=[];const sleep=ms=>new Promise(r=>setTimeout(r,ms));const base=vscode.Uri.file(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'fbp32-')))).fsPath;const f=(...a)=>path.join(base,...a);
+exports.run=async()=>{const log=[];const sleep=ms=>new Promise(r=>setTimeout(r,ms*(process.env.FBP_SLOW||1)));const base=vscode.Uri.file(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'fbp32-')))).fsPath;const f=(...a)=>path.join(base,...a);
 const ck=(n,c,x)=>log.push((c?'ok ':'NG ')+n+(c?'':' '+JSON.stringify(x)));const until=async(g,ms=6000)=>{const t=Date.now();while(Date.now()-t<ms){if(await g())return true;await sleep(40)}return false};
 try{
 const list=await(await fetch(`http://127.0.0.1:${process.env.FBP_PORT}/json`)).json();const ws=new WebSocket(list.find(t=>t.type==='page'&&/workbench/.test(t.url)).webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);let id=0;const wt=new Map();ws.onmessage=e=>{const m=JSON.parse(e.data);wt.get(m.id)?.(m.result)};const send=(method,params)=>new Promise(r=>{wt.set(++id,r);ws.send(JSON.stringify({id,method,params}))});

@@ -1,6 +1,6 @@
 const vscode=require('vscode'),fs=require('fs'),path=require('path'),os=require('os'),cp=require('child_process');
 const mac=process.platform==='darwin';
-exports.run=async()=>{const log=[];const sleep=ms=>new Promise(r=>setTimeout(r,ms));const base=vscode.Uri.file(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'fbp25-')))).fsPath;const f=(...a)=>path.join(base,...a);
+exports.run=async()=>{const log=[];const sleep=ms=>new Promise(r=>setTimeout(r,ms*(process.env.FBP_SLOW||1)));const base=vscode.Uri.file(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'fbp25-')))).fsPath;const f=(...a)=>path.join(base,...a);
 const w=(p,c='')=>{fs.mkdirSync(path.dirname(f(p)),{recursive:true});fs.writeFileSync(f(p),c)};
 const ck=(n,c,x)=>log.push((c?'ok ':'NG ')+n+(c?'':' '+JSON.stringify(x)));const until=async(g,ms=5000)=>{const t=Date.now();while(Date.now()-t<ms){if(await g())return true;await sleep(40)}return false};
 try{
