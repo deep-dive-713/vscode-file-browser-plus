@@ -21,3 +21,5 @@ wsl -e bash test/wsl.sh 4 12 # in Linux under WSL, after test/build.sh
 - Suites 2 and 4 expect English, the others Japanese, as VS Code is started with `--locale=ja`.
 - GitHub runs all of this on Windows, Linux and macOS (`.github/workflows/test.yml`). A new suite goes
   into `run.sh` and into the `suites` there. The results and screenshots are kept with each run.
+- `sleep()` in the suites also waits until the window has handled what it was sent, so that a late report
+  of the selected item doesn't undo what the suite selects next. `pause()` only waits.

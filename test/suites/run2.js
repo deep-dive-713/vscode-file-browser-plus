@@ -2,7 +2,7 @@ const vscode=require('vscode'),fs=require('fs'),path=require('path');
 exports.run=async()=>{
  const mark=process.env.FBP_OUT+'.mark';if(fs.existsSync(mark)){fs.appendFileSync(process.env.FBP_OUT,'after restart: '+(vscode.workspace.workspaceFolders||[]).map(f=>f.name).join()+'\n');return;}
  const log=[];let bad=0;const ck=(n,c,x='')=>{if(!c)bad++;log.push((c?'ok ':'NG ')+n+' '+(c?'':JSON.stringify(x)));};
- const sleep=ms=>new Promise(r=>setTimeout(r,ms*(process.env.FBP_SLOW||1)));
+ const pause=ms=>new Promise(r=>setTimeout(r,ms*(process.env.FBP_SLOW||1)));/* until the window has caught up too */const sleep=async ms=>{await pause(ms);await vscode.commands.executeCommand('setContext','fbpTest',1)};
  const until=async(f,ms=4000)=>{const t=Date.now();while(Date.now()-t<ms){if(f())return true;await sleep(20);}return false;};
  try{
  const ext=vscode.extensions.getExtension('deep-dive-713.file-browser-plus');await ext.activate();
