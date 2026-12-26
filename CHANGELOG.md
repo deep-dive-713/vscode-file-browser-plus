@@ -12,28 +12,67 @@ First release as File Browser Plus, a fork of `bodil.file-browser` 0.2.11.
 
 ### ADDED
 
-- Show permissions, file sizes and symbolic link targets next to each entry.
-- Change permissions (`chmod`) from the actions. For a folder: only the folder, recursively, or
-  items checked from a list.
-- Create a new folder or a new file in the listed folder (title bar button, command, actions).
-- Calculate a folder size on request, in the background, with a time limit.
-- "Open to the side" button on files and `file-browser-plus.openToSide` command
-  (adapted from bodil/vscode-file-browser#53).
-- The extension is activated on startup (from bodil/vscode-file-browser#24).
+- Files and folders:
+  - Copy, move and duplicate files and folders. When the name is taken, choose another name or
+    overwrite. Symbolic links on a disk are copied as links.
+  - Mark several items with `Ctrl+M`, to copy, move, delete or measure them together.
+  - Change permissions (`chmod`) from the actions. For a folder: only the folder, recursively, or
+    items checked from a list. Before a recursive change, the number of items is shown.
+  - Create a new folder or a new file in the listed folder (title bar button, command, actions).
+  - Save a new, unsaved file in a folder chosen from the list (`Ctrl+Shift+S`, or a button in the
+    editor).
+  - More actions: open with another editor, compare with another file, copy the full or relative
+    path, open a terminal, show in the file manager of the system, add a folder to the workspace.
+  - Open a file to the side with a button, `Ctrl+Enter` or the `file-browser-plus.openToSide`
+    command (adapted from bodil/vscode-file-browser#53).
+- Finding and going places:
+  - Search subfolders by name with `Ctrl+F`, also with patterns such as `*.ts`.
+  - Search text in files with `Ctrl+G`, and open the file at the line found.
+  - Bookmarks, recent folders and files, and the folders of the workspace with `Ctrl+B`.
+  - Go back and forward between folders with `Alt+Left` and `Alt+Right`.
+  - Type or paste an absolute path, including other drives and network paths on Windows.
+  - Open a file at a line with `name:line` or `name:line:column`.
+  - `.` and `..` are listed, for the listed folder and its parent.
+- Details:
+  - Permissions, owner, group, size, date and symbolic link target next to each entry, in columns.
+    The command `file-browser-plus.measureFont` lines them up again after changing the font.
+  - Choose the date format with `Ctrl+D`.
+  - Sort by name, date or size with `Ctrl+S`.
+  - Calculate the size of a folder with `Ctrl+U`, in the background and with a time limit. On `.`,
+    calculate the sizes of all folders in the list.
+  - Show the icons of the file icon theme, in VS Code 1.108 or later.
+- The list:
+  - Open it with `Ctrl+O` (`Cmd+O` on macOS), in place of the file dialog of VS Code, or with an
+    icon in the Explorer.
+  - List all keys with `Ctrl+H`. There are buttons for the mouse, too.
+  - Preview the selected file with `Ctrl+P`. This is off by default.
+  - Hide or show dotfiles with `Ctrl+I`.
+  - The list is updated when something in the folder changes.
+- Settings for all of this. See the README.
 
 ### CHANGED
 
 - Renamed the extension to File Browser Plus. Commands and settings start with
   `file-browser-plus.` and the context key is `inFileBrowserPlus`.
+- VS Code 1.75 or later is needed.
+- Deleting moves items to the trash. Where there is none, you are asked before anything is deleted
+  permanently.
+- Files are renamed through VS Code, so that open editors follow and extensions can update imports.
 - Names with numbers are sorted in natural order.
 - `Enter` opens the existing file whose name best matches. "Open as new file" is selected only when
   no name contains the text (adapted from bodil/vscode-file-browser#24).
+- In an empty folder, `Ctrl+A` no longer offers to rename or delete the folder itself.
+- Names that are too long for their line go on in a second one.
+- The extension is activated on startup (from bodil/vscode-file-browser#24).
 
 ### FIXED
 
 - The folder name was repeated when stepping into a folder with `Tab`
   (from bodil/vscode-file-browser#57).
+- Images, notebooks and other files that are not text could not be opened.
+- After an error, such as when deleting a file that is already gone, the list stayed hidden.
 - Ignore rules for folders (`dir/` patterns) were applied to files too.
+- A folder with the name of an ignore file was taken for one.
 
 ## [0.2.11]
 
