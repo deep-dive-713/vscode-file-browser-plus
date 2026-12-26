@@ -1,11 +1,12 @@
 # File Browser Plus
 
-An integrated, keyboard driven file selector for VS Code, with details and file operations like those
-of Emacs's dired: permissions, owners, sizes, `chmod`, marking several files, and more.
+An integrated, keyboard driven file selector for VS Code, with details and file operations like
+those of Emacs's dired: permissions, owners, sizes, `chmod`, marking several files, and more.
 
-This is a fork of [File Browser](https://github.com/bodil/vscode-file-browser) (`bodil.file-browser`)
-by Bodil Stokke, which was inspired by Emacs's [Helm](https://emacs-helm.github.io/helm/) file
-selector. What differs from the original is listed in the [change log](CHANGELOG.md).
+This is a fork of [File Browser](https://github.com/bodil/vscode-file-browser)
+(`bodil.file-browser`) by Bodil Stokke, which was inspired by Emacs's
+[Helm](https://emacs-helm.github.io/helm/) file selector. What differs from the original is listed
+in the [change log](CHANGELOG.md).
 
 ![screenshot](images/file-browser.gif)
 
@@ -13,15 +14,15 @@ _This recording is from the original File Browser. File Browser Plus shows more 
 
 ## Getting started
 
-Press `Ctrl+O` (`Cmd+O` on macOS), or click the folder icon at the top of the Explorer. The list
+Press `Ctrl + O` (`Cmd + O` on macOS), or click the folder icon at the top of the Explorer. The list
 starts in the folder of the file you are editing, or else in your workspace or home folder.
 
 - Type a part of a name and press `Enter` to open the best match. `Tab` completes the name.
 - `→` goes into a folder, and `←` goes up to its parent.
-- `Ctrl+A`, or `→` on a file, lists what you can do with the selected item.
-- `Ctrl+H` lists all the keys. Everything can be done with the mouse, too.
+- `Ctrl + A`, or `→` on a file, lists what you can do with the selected item.
+- `Ctrl + H` lists all the keys. Everything can be done with the mouse, too.
 
-`Ctrl+O` replaces the file dialog of VS Code. To use another key, such as `C-x C-f` if you're an
+`Ctrl + O` replaces the file dialog of VS Code. To use another key, such as `C-x C-f` if you're an
 Emacs expat, put this in your `keybindings.json` (on macOS, with `cmd+o`):
 
 ```json
@@ -44,59 +45,60 @@ columns line up. Run "File Browser Plus: Line Up Columns Again" after you change
 - **Create files and folders.** Type a new name and choose "Open as new file". A new name ending
   with `/` offers to create that folder. There is a button for new folders, too.
 - **Go back and forward** between the folders you visited, like in a web browser.
-- **Bookmarks.** Bookmark a file or folder from its actions. Open it with `Ctrl+B`, or by typing its
-  name and a `/`. `@/` is your workspace folder from the start. `Ctrl+B` also lists recent folders,
-  recent files, and the folders of a multi-root workspace.
+- **Bookmarks.** Bookmark a file or folder from its actions. Open it with `Ctrl + B`, or by typing
+  its name and a `/`. `@/` is your workspace folder from the start. `Ctrl + B` also lists recent
+  folders, recent files, and the folders of a multi-root workspace.
 - **Any kind of file.** Images, notebooks and other files that are not text open in their own
   editors.
 
 ### Search
 
-- **Search subfolders** by name with `Ctrl+F`. Type parts of a path, a pattern such as `*.ts`, or
+- **Search subfolders** by name with `Ctrl + F`. Type parts of a path, a pattern such as `*.ts`, or
   end with `/` to find folders only. Recent files come first.
-- **Search text in files** with `Ctrl+G`. `Enter` opens the file at the line. Add a pattern such as
-  `*.ts` to look in those files only. Capitals matter only if you type some.
+- **Search text in files** with `Ctrl + G`. `Enter` opens the file at the line. Add a pattern such
+  as `*.ts` to look in those files only. Capitals matter only if you type some.
 
-Both use the ripgrep that comes with VS Code where they can, and leave out `node_modules`, `.git` and
-what your ignore files list. You can change this, and the limits on time and number of items, in
+Both use the ripgrep that comes with VS Code where they can, and leave out `node_modules`, `.git`
+and what your ignore files list. You can change this, and the limits on time and number of items, in
 the settings.
 
 ### See details
 
-- Permissions (`drwxr-xr-x`), owner, group, size (`4.0K`), date and link target are shown in columns.
-  Each can be turned off. Permissions, owner and group are not shown on Windows. An owner or group
-  is shown as a number where its name can't be looked up.
+- Permissions (`drwxr-xr-x`), owner, group, size (`4.0K`), date and link target are shown in
+  columns. Each can be turned off. Permissions, owner and group are not shown on Windows. An owner
+  or group is shown as a number where its name can't be looked up.
 - Files have the icons of your file icon theme in VS Code 1.108 or later.
-- `Ctrl+S` sorts by name, newest or largest. Names with numbers are in natural order (`Example_2`
+- `Ctrl + S` sorts by name, newest or largest. Names with numbers are in natural order (`Example_2`
   comes before `Example_10`).
-- `Ctrl+D` changes the date format, with examples to choose from, or your own.
-- `Ctrl+P` previews the selected text file in the editor while you move through the list.
-- `Ctrl+I` hides or shows dotfiles.
-- `Ctrl+U` adds up the size of the selected folder in the background. On `.`, it does so for every
+- `Ctrl + D` changes the date format, with examples to choose from, or your own.
+- `Ctrl + P` previews the selected text file in the editor while you move through the list.
+- `Ctrl + I` hides or shows dotfiles.
+- `Ctrl + U` adds up the size of the selected folder in the background. On `.`, it does so for every
   folder in the list. The sizes are kept until you close the list, and are used for sorting.
 - The list is updated when something in the folder changes.
 
 ### Work on files and folders
 
-`Ctrl+A` lists the actions on the selected item:
+`Ctrl + A` lists the actions on the selected item:
 
 - Open, open to the side, open with another editor, or compare with another file.
-- Copy, move, duplicate, rename or delete. To copy or move, go to the target folder and choose
-  "Copy … here" or "Move … here". If the name is taken, you can use another name or overwrite.
+- Copy, move, duplicate, rename or delete. To copy or move, go to the target folder and choose "Copy
+  … here" or "Move … here". If the name is taken, you can use another name or overwrite.
 - Open a folder, also in a new window, or add it to the workspace.
 - Change permissions, or calculate the size of a folder.
 - Copy the full or relative path, open a terminal there, or show the item in the file manager of
   your system.
 
-To act on several items, mark them with `Ctrl+M` and press `Ctrl+A`. You can copy, move, delete or
-measure them together.
+To act on several items, mark them with `Ctrl + M` and press `Ctrl + A`. You can copy, move, delete
+or measure them together.
 
 Deleted items go to the trash. Where there is none, such as over SSH, you are asked before anything
 is deleted permanently. Open editors follow files that you rename or move, except when a move goes
 to another disk.
 
-`Ctrl+Shift+S` (`Cmd+Shift+S` on macOS) in a new, unsaved file lets you choose its folder from the
-list, instead of in the "Save As" dialog. There is also a button at the top right of the editor.
+`Ctrl + Shift + S` (`Cmd + Shift + S` on macOS) in a new, unsaved file lets you choose its folder
+from the list, instead of in the "Save As" dialog. There is also a button at the top right of the
+editor.
 
 ### Change permissions
 
@@ -115,25 +117,25 @@ them (`g-s`).
 
 These work while the list is open. On macOS, they use `Ctrl` too, except where noted.
 
-| Key                | macOS                    | What it does                                         |
-| ------------------ | ------------------------ | ---------------------------------------------------- |
-| `Enter`            |                          | Open the file, or go into the folder                 |
-| `→`                |                          | Go into the folder, or list the actions on the file  |
-| `←`                |                          | Go up to the parent folder, or back from the actions |
-| `Alt+←`, `Alt+→`   | `Ctrl+-`, `Ctrl+Shift+-` | Go back and forward                                  |
-| `Tab`, `Shift+Tab` |                          | Complete the name, or go through the matches         |
-| `Ctrl+Enter`       | `Cmd+Enter`              | Open the file to the side                            |
-| `Ctrl+A`           |                          | Actions on the selected or marked items              |
-| `Ctrl+B`           |                          | Bookmarks and recent items (`Delete` removes one)    |
-| `Ctrl+D`           |                          | Change the date format                               |
-| `Ctrl+F`           |                          | Search subfolders: on/off                            |
-| `Ctrl+G`           |                          | Search text in files: on/off                         |
-| `Ctrl+H`           |                          | List the keys                                        |
-| `Ctrl+I`           |                          | Hide or show dotfiles                                |
-| `Ctrl+M`           |                          | Mark or unmark                                       |
-| `Ctrl+P`           |                          | Preview: on/off                                      |
-| `Ctrl+S`           |                          | Sort by name, newest or largest                      |
-| `Ctrl+U`           |                          | Calculate the size of a folder or the marked items   |
+| Key                  | macOS                          | What it does                                         |
+| -------------------- | ------------------------------ | ---------------------------------------------------- |
+| `Enter`              |                                | Open the file, or go into the folder                 |
+| `→`                  |                                | Go into the folder, or list the actions on the file  |
+| `←`                  |                                | Go up to the parent folder, or back from the actions |
+| `Alt + ←`, `Alt + →` | `Ctrl + -`, `Ctrl + Shift + -` | Go back and forward                                  |
+| `Tab`, `Shift + Tab` |                                | Complete the name, or go through the matches         |
+| `Ctrl + Enter`       | `Cmd + Enter`                  | Open the file to the side                            |
+| `Ctrl + A`           |                                | Actions on the selected or marked items              |
+| `Ctrl + B`           |                                | Bookmarks and recent items (`Delete` removes one)    |
+| `Ctrl + D`           |                                | Change the date format                               |
+| `Ctrl + F`           |                                | Search subfolders: on/off                            |
+| `Ctrl + G`           |                                | Search text in files: on/off                         |
+| `Ctrl + H`           |                                | List the keys                                        |
+| `Ctrl + I`           |                                | Hide or show dotfiles                                |
+| `Ctrl + M`           |                                | Mark or unmark                                       |
+| `Ctrl + P`           |                                | Preview: on/off                                      |
+| `Ctrl + S`           |                                | Sort by name, newest or largest                      |
+| `Ctrl + U`           |                                | Calculate the size of a folder or the marked items   |
 
 All of them can be changed in the keyboard shortcuts of VS Code. Use the context key
 `inFileBrowserPlus` for keys that should work only while the list is open.
@@ -192,10 +194,10 @@ These are from the original File Browser.
 Based on [File Browser](https://github.com/bodil/vscode-file-browser) by Bodil Stokke. It also
 includes changes adapted from pull requests to the original repository:
 
-- [#57](https://github.com/bodil/vscode-file-browser/pull/57) by niontrix: fix the folder name
-  being repeated when stepping into a folder with `Tab`
-- [#53](https://github.com/bodil/vscode-file-browser/pull/53) by carlosflorencio: open a file to
-  the side from a button or a command
+- [#57](https://github.com/bodil/vscode-file-browser/pull/57) by niontrix: fix the folder name being
+  repeated when stepping into a folder with `Tab`
+- [#53](https://github.com/bodil/vscode-file-browser/pull/53) by carlosflorencio: open a file to the
+  side from a button or a command
 - [#24](https://github.com/bodil/vscode-file-browser/pull/24) by rbadapanda: fewer keystrokes for
   opening existing files, new files from the actions, activation on startup
 
