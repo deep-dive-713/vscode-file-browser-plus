@@ -59,6 +59,14 @@ jobs:
           Xvfb :99 -screen 0 1920x1200x24 >/dev/null 2>&1 &
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
 
+      # At the 1024x768 of the machine, the window is too low for the whole list of keys.
+      - name: Prepare Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Get-DisplayResolution
+
       - name: Suites
         run: bash test/run.sh ${{ matrix.suites }}
       - name: Folder sizes
