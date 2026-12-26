@@ -1,4 +1,5 @@
 const vscode=require('vscode'),fs=require('fs'),path=require('path'),os=require('os');
+const mac=process.platform==='darwin';
 exports.run=async()=>{const log=[];const sleep=ms=>new Promise(r=>setTimeout(r,ms));const base=fs.mkdtempSync(path.join(os.tmpdir(),'fbp12-'));
 try{fs.mkdirSync(path.join(base,'src'));fs.writeFileSync(path.join(base,'a.txt'),'x');fs.writeFileSync(path.join(base,'src/b.txt'),'x');
 const list=await(await fetch(`http://127.0.0.1:${process.env.FBP_PORT}/json`)).json();const ws=new WebSocket(list.find(t=>t.type==='page'&&/workbench/.test(t.url)).webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);let id=0;const w=new Map();ws.onmessage=e=>{const m=JSON.parse(e.data);w.get(m.id)?.(m.result)};const send=(method,params)=>new Promise(r=>{w.set(++id,r);ws.send(JSON.stringify({id,method,params}))});
@@ -12,7 +13,7 @@ const T0=Date.now(),ev=x=>log.push('  ev '+(Date.now()-T0)+' '+x);vscode.window.
 await vscode.commands.executeCommand('file-browser-plus.open');const b=m.active.value;b.current.ignoreFocusOut=true;await b.stepIntoFolder(b.path.constructor.fromFilePath(base));
 
 const C=()=>vscode.workspace.getConfiguration('file-browser-plus').inspect('places').globalValue;const ck=(n,c,x)=>log.push((c?'ok ':'NG ')+n+(c?'':' '+JSON.stringify(x)));
-const key=async(k,code)=>{for(const type of ['rawKeyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key:k,code:'Key'+k.toUpperCase(),windowsVirtualKeyCode:code,modifiers:2});await sleep(900)};
+const key=async(k,code)=>{for(const type of ['rawKeyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key:k,code:'Key'+k.toUpperCase(),windowsVirtualKeyCode:code,modifiers:mac&&k==='o'?4:2});await sleep(900)};
 const dom=async e=>(await send('Runtime.evaluate',{expression:e})).result.value;
 const rows=()=>dom(`JSON.stringify([...document.querySelectorAll('.quick-input-list .monaco-list-row')].map(r=>[r.querySelector('.label-name').textContent.trim(),r.querySelectorAll('.quick-input-list-entry-action-bar .action-label').length]))`);
 await vscode.workspace.getConfiguration('file-browser-plus').update('places',{src:path.join(base,'src'),file:path.join(base,'a.txt')},vscode.ConfigurationTarget.Global);
@@ -25,7 +26,7 @@ await vscode.commands.executeCommand('workbench.action.closeQuickOpen');await sl
 
 const press=async(k,c)=>{for(const type of ['rawKeyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key:k,code:k,windowsVirtualKeyCode:c});await sleep(800)};
 b.current.value='a';await sleep(400);b.current.activeItems=[b.items.find(i=>i.name==='a.txt')];await sleep(200);
-await key('h',72);await snap('keys');r=JSON.parse(await rows());ck('16 keys, one per row',r.map(x=>x[0]).join()==='Ctrl + F,Ctrl + G,Ctrl + A,Ctrl + M,Ctrl + S,Ctrl + Enter,Ctrl + P,Ctrl + I,Ctrl + D,Ctrl + U,Ctrl + B,←,→,Alt + ←,Alt + →,Tab',r);
+await key('h',72);await snap('keys');r=JSON.parse(await rows());ck('16 keys, one per row',r.map(x=>x[0]).join()===`Ctrl + F,Ctrl + G,Ctrl + A,Ctrl + M,Ctrl + S,${mac?'Cmd':'Ctrl'} + Enter,Ctrl + P,Ctrl + I,Ctrl + D,Ctrl + U,Ctrl + B,←,→,${mac?'Ctrl + -,Ctrl + Shift + -':'Alt + ←,Alt + →'},Tab`,r);
 const cols=JSON.parse(await dom(`JSON.stringify([...document.querySelectorAll('.quick-input-list .monaco-list-row .label-description')].map(d=>{const t=document.createTreeWalker(d,4).nextNode();const g=document.createRange();const i=t.data.search(/\\S/);g.setStart(t,i);g.setEnd(t,i+1);return g.getBoundingClientRect().left}))`));ck('keys aligned',Math.max(...cols)-Math.min(...cols)<2,cols);log.push('cols '+cols);
 await key('h',72);ck('Ctrl+H again returns, text and selection kept',m.active.value===b&&!b.disposed&&b.current.value==='a'&&b.current.activeItems[0]?.name==='a.txt',[b.disposed,b.current.value,b.current.activeItems[0]?.name]);
 await key('h',72);await press('Escape',27);ck('Esc returns',!b.disposed&&m.active.value===b&&b.current.value==='a');

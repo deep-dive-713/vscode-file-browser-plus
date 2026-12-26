@@ -17,3 +17,5 @@ wsl -e bash test/wsl.sh 4 12 # in Linux under WSL, after test/build.sh
   folder (`FBP_RUNS`).
 - To run two at the same time, build once, then run each with `FBP_NO_BUILD=1`.
 - Suites 2 and 4 expect English, the others Japanese, as VS Code is started with `--locale=ja`.
+- GitHub runs all of this on Windows, Linux and macOS (`.github/workflows/test.yml`). A new suite goes
+  into `run.sh` and into the `suites` there. The results and screenshots are kept with each run.

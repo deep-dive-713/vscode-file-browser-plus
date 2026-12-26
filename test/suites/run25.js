@@ -1,4 +1,5 @@
 const vscode=require('vscode'),fs=require('fs'),path=require('path'),os=require('os'),cp=require('child_process');
+const mac=process.platform==='darwin';
 exports.run=async()=>{const log=[];const sleep=ms=>new Promise(r=>setTimeout(r,ms));const base=vscode.Uri.file(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'fbp25-')))).fsPath;const f=(...a)=>path.join(base,...a);
 const w=(p,c='')=>{fs.mkdirSync(path.dirname(f(p)),{recursive:true});fs.writeFileSync(f(p),c)};
 const ck=(n,c,x)=>log.push((c?'ok ':'NG ')+n+(c?'':' '+JSON.stringify(x)));const until=async(g,ms=5000)=>{const t=Date.now();while(Date.now()-t<ms){if(await g())return true;await sleep(40)}return false};
@@ -40,7 +41,7 @@ await typed(b,'Needle',900);await done(b);n=b.current.items.map(i=>i.label.repla
 await typed(b,'needle *.ts',900);await done(b);n=b.current.items.map(i=>i.label.replace(/^\$\([^)]*\) /,''));ck('text and a pattern',n.length===4&&n.every(x=>/\.ts:/.test(x)),n);
 await typed(b,'zzqqxx',900);await done(b);ck('not found',b.current.items.length===0&&/not found/.test(b.current.title),b.current.title);
 await typed(b,'the needle',900);await done(b);b.current.activeItems=[b.current.items.find(i=>/deep/.test(i.label))];await sleep(100);b.onDidAccept();await until(()=>vscode.window.activeTextEditor?.document.fileName===f('a','b','c','deep.ts'));const sel=vscode.window.activeTextEditor?.selection.active;ck('opens at the line',sel?.line===2&&sel?.character===0,sel);
-b=await open();await key('g','KeyG',71);await typed(b,'needle',900);await done(b);await key('Enter','Enter',13);await sleep(800);ck('Ctrl+Enter opens a line to the side',vscode.window.tabGroups.all.length===2&&vscode.window.activeTextEditor?.selection.active.line>=0,vscode.window.tabGroups.all.length);await vscode.commands.executeCommand('workbench.action.joinAllGroups');
+b=await open();await key('g','KeyG',71);await typed(b,'needle',900);await done(b);await key('Enter','Enter',13,mac?4:2);await sleep(800);ck('Ctrl+Enter opens a line to the side',vscode.window.tabGroups.all.length===2&&vscode.window.activeTextEditor?.selection.active.line>=0,vscode.window.tabGroups.all.length);await vscode.commands.executeCommand('workbench.action.joinAllGroups');
 b=await open();await key('g','KeyG',71);await typed(b,'src/',900);ck('typing / does not go away',b.search==='contents'&&b.path.fsPath===base,[b.search,b.path.fsPath]);await key('g','KeyG',71);await done(b);ck('Ctrl+G again: back',b.search===undefined&&names(b).includes('README.md'),[b.search]);
 await key('f','KeyF',70);await key('g','KeyG',71);await done(b);ck('Ctrl+F then Ctrl+G: contents',b.search==='contents');await key('f','KeyF',70);await done(b);ck('Ctrl+G then Ctrl+F: names',b.search==='names');
 // keys listed

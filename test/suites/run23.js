@@ -1,4 +1,5 @@
 const vscode=require('vscode'),fs=require('fs'),path=require('path'),os=require('os');
+const mac=process.platform==='darwin';
 exports.run=async()=>{const log=[];const sleep=ms=>new Promise(r=>setTimeout(r,ms));const base=vscode.Uri.file(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'fbp23-')))).fsPath;const f=(...a)=>path.join(base,...a);
 const ck=(n,c,x)=>log.push((c?'ok ':'NG ')+n+(c?'':' '+JSON.stringify(x)));const until=async(g,ms=4000)=>{const t=Date.now();while(Date.now()-t<ms){if(await g())return true;await sleep(40)}return false};
 try{
@@ -24,7 +25,7 @@ b.current.value='x.txt:2';await sleep(400);ck('line item selected',b.current.act
 b=await open();b.current.value='x:2';await sleep(400);b.onDidAccept();await sleep(900);ck('part of a name and a line',vscode.window.activeTextEditor?.document.fileName===f('x.txt')&&vscode.window.activeTextEditor.selection.active.line===1);
 b=await open();b.current.value=f('a2.ts')+':3:4';await sleep(400);b.onDidAccept();await sleep(900);ck('pasted full path with line and column',vscode.window.activeTextEditor?.document.fileName===f('a2.ts')&&vscode.window.activeTextEditor.selection.active.line===2&&vscode.window.activeTextEditor.selection.active.character===3,vscode.window.activeTextEditor?.selection.active);
 // B1
-b=await open();await sel(b,'x.txt');await key('Enter','Enter',13);await sleep(600);ck('Ctrl+Enter opens to the side',vscode.window.tabGroups.all.length===2&&vscode.window.activeTextEditor?.document.fileName===f('x.txt'),vscode.window.tabGroups.all.length);await vscode.commands.executeCommand('workbench.action.closeEditorsInOtherGroups');await vscode.commands.executeCommand('workbench.action.joinAllGroups');
+b=await open();await sel(b,'x.txt');await key('Enter','Enter',13,mac?4:2);await sleep(600);ck('Ctrl+Enter opens to the side',vscode.window.tabGroups.all.length===2&&vscode.window.activeTextEditor?.document.fileName===f('x.txt'),vscode.window.tabGroups.all.length);await vscode.commands.executeCommand('workbench.action.closeEditorsInOtherGroups');await vscode.commands.executeCommand('workbench.action.joinAllGroups');
 // B2
 b=await open();await runA(b,'x.txt',/Compare/);ck('compare: title',/^Compare "x.txt" with: /.test(b.current.title),b.current.title);ck('compare: no "here"',!b.items.some(i=>/here$/.test(i.label))&&b.items.some(i=>/Cancel/.test(i.label)));await sel(b,'x.txt');b.onDidAccept();await sleep(300);ck('compare: same file refused',!b.disposed&&/another/.test(infos.at(-1)||''),infos);
 await b.stepIntoFolder(b.path.append('d'));await sleep(300);await sel(b,'c.txt');b.onDidAccept();await sleep(1000);const t=vscode.window.tabGroups.activeTabGroup.activeTab;ck('compare: diff opened',t?.input instanceof vscode.TabInputTextDiff&&t.input.original.fsPath===f('x.txt')&&t.input.modified.fsPath===f('d','c.txt')&&b.disposed,t?.label);

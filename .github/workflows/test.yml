@@ -15,13 +15,15 @@ concurrency:
 
 jobs:
   test:
-    name: ${{ matrix.os }}
+    name: ${{ matrix.os }} (${{ matrix.suites }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
+        # In three machines, as the suites need a VS Code window each, one after another.
+        suites: [2 4 12 20A 20B 21, 23 25 26 27 28, 29 30 31 32 33 34 35]
     defaults:
       run:
         shell: bash
@@ -58,19 +60,19 @@ jobs:
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
 
       - name: Suites
-        run: bash test/run.sh
+        run: bash test/run.sh ${{ matrix.suites }}
       - name: Folder sizes
-        if: '!cancelled()'
+        if: ${{ !cancelled() && startsWith(matrix.suites, '2 ') }}
         run: node test/folder-size.js node_modules
       - name: Package
-        if: '!cancelled()'
+        if: ${{ !cancelled() && startsWith(matrix.suites, '2 ') }}
         run: bash test/package.sh
 
       - name: Keep the results
         if: '!cancelled()'
         uses: actions/upload-artifact@v7
         with:
-          name: results-${{ matrix.os }}
+          name: results-${{ matrix.os }}-${{ strategy.job-index }}
           path: |
             ${{ runner.temp }}/fbp/out*
             ${{ runner.temp }}/fbp/log*
