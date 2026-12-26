@@ -3,12 +3,12 @@
 # commands from it in a VS Code window.
 . "$(dirname "$0")/common.sh"
 set -e
-(cd "$ROOT" && npx vsce package --no-dependencies -o "$WORK/test.vsix" >/dev/null)
+(cd "$ROOT" && vsce package --no-dependencies -o "$WORK/test.vsix" >/dev/null)
 rm -rf "$WORK/vsix" "$RUNS/udpackage" "$RUNS/outpackage.txt"
 mkdir -p "$WORK/vsix"
 "$(command -v python3 || command -v python)" -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" \
   "$(native "$WORK/test.vsix")" "$(native "$WORK/vsix")"
-(cd "$ROOT" && npx tsc -p .)
+(cd "$ROOT" && tsc -p .)
 set +e
 timeout 40 env -u ELECTRON_RUN_AS_NODE FBP_OUT="$(native "$RUNS/outpackage.txt")" "$FBP_CODE" \
   --user-data-dir="$(native "$RUNS/udpackage")" --extensions-dir="$(native "$RUNS/ex")" \

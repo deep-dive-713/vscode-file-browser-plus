@@ -7,6 +7,8 @@ WORK=$(cd "$WORK" && pwd)
 # Outside the repository, as vsce can't read some files that VS Code leaves there.
 RUNS=${FBP_RUNS:-${TMPDIR:-/tmp}/file-browser-plus-test}
 mkdir -p "$RUNS"
+# Not npx, as it can't start what pnpm installs on Windows.
+export PATH="$ROOT/node_modules/.bin:$PATH"
 # VS Code on Windows needs Windows paths.
 native() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
 # Stop a program after some seconds. macOS has no timeout command.
