@@ -1,0 +1,76 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [master, feature/actions-and-paths]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      # A fixed version, so that a new VS Code doesn't break the tests of an unrelated change.
+      VSCODE_VERSION: 1.151.1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: npm run check
+
+      - name: Get VS Code
+        run: |
+          node -e '
+            require("@vscode/test-electron")
+              .downloadAndUnzipVSCode(process.env.VSCODE_VERSION)
+              .then((code) => require("fs").appendFileSync(process.env.GITHUB_ENV, `FBP_CODE=${code}\n`));
+          '
+          echo "FBP_RUNS=$RUNNER_TEMP/fbp" >> "$GITHUB_ENV"
+
+      # VS Code needs a screen, and user namespaces for its sandbox.
+      - name: Prepare Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          Xvfb :99 -screen 0 1920x1200x24 >/dev/null 2>&1 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+
+      - name: Suites
+        run: bash test/run.sh
+      - name: Folder sizes
+        if: '!cancelled()'
+        run: node test/folder-size.js node_modules
+      - name: Package
+        if: '!cancelled()'
+        run: bash test/package.sh
+
+      - name: Keep the results
+        if: '!cancelled()'
+        uses: actions/upload-artifact@v7
+        with:
+          name: results-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/fbp/out*
+            ${{ runner.temp }}/fbp/log*
