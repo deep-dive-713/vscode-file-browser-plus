@@ -22,15 +22,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: npm run check
       # pnpm links the dependencies, which vsce can't check. They are bundled anyway.
-      - name: Publish to OpenVSX
-        id: openvsx
-        uses: HaaLeo/publish-vscode-extension@v2
-        with:
-          pat: ${{ secrets.OPEN_VSX_TOKEN }}
-          dependencies: false
       - name: Publish to VS Marketplace
         uses: HaaLeo/publish-vscode-extension@v2
         with:
           pat: ${{ secrets.VS_MARKETPLACE_TOKEN }}
           registryUrl: https://marketplace.visualstudio.com
-          extensionFile: ${{ steps.openvsx.outputs.vsixPath }}
+          dependencies: false
