@@ -1,11 +1,11 @@
 # File Browser Plus
 
-An integrated, keyboard driven file selector for VS Code, inspired by Emacs's
-[Helm](https://emacs-helm.github.io/helm/) file selector, with the details and file operations you
-know from Emacs's dired: permissions, owners, sizes, `chmod`, marking several files, and more.
+An integrated, keyboard driven file selector for VS Code, with details and file operations like those
+of Emacs's dired: permissions, owners, sizes, `chmod`, marking several files, and more.
 
 This is a fork of [File Browser](https://github.com/bodil/vscode-file-browser) (`bodil.file-browser`)
-by Bodil Stokke. What differs from the original is listed in the [change log](CHANGELOG.md).
+by Bodil Stokke, which was inspired by Emacs's [Helm](https://emacs-helm.github.io/helm/) file
+selector. What differs from the original is listed in the [change log](CHANGELOG.md).
 
 ![screenshot](images/file-browser.gif)
 
