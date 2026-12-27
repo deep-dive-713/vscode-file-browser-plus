@@ -1,7 +1,8 @@
 import * as OSPath from "path";
 import * as vscode from "vscode";
-import { FileType } from "vscode";
+import { FileType, l10n } from "vscode";
 import { config, ConfigItem } from "./config";
+import { countFiles, countFilesSoFar, countUnreadable } from "./counts";
 import { fileRecordCompare } from "./fileitem";
 import { errorMessage } from "./files";
 import { Path } from "./path";
@@ -16,11 +17,9 @@ import {
 /** For example `Σ ≥ 1.2G (3,456+ files, stopped after 10s)`. */
 function sizeText(size: FolderSize, timeNote: string): string {
   const { bytes, files, unreadable, timedOut } = size;
-  const notes = [
-    `${files.toLocaleString("en-US")}${timedOut ? "+" : ""} file${files === 1 && !timedOut ? "" : "s"}`,
-  ];
+  const notes = [timedOut ? countFilesSoFar(files) : countFiles(files)];
   if (unreadable > 0) {
-    notes.push(`${unreadable.toLocaleString("en-US")} unreadable`);
+    notes.push(countUnreadable(unreadable));
   }
   if (timedOut) {
     notes.push(timeNote);
@@ -82,7 +81,7 @@ class FolderSizes {
     size: FolderSize & { subfolders: SubfolderSize[] },
     limitSeconds: number,
   ) {
-    const note = `stopped after ${limitSeconds}s`;
+    const note = l10n.t("stopped after {0}s", limitSeconds);
     const add = (path: string, size: FolderSize) =>
       this.sizes.set(path, { size, note });
     add(folder, size);
@@ -149,7 +148,9 @@ export class SizeCalculator {
     const path = name === undefined ? folder : folder.append(name);
     const job = { folder, name, path: path.fsPath };
     this.running = job;
-    this.sizes.set(job.path, { text: "$(sync~spin) calculating size…" });
+    this.sizes.set(job.path, {
+      text: `$(sync~spin) ${l10n.t("calculating size…")}`,
+    });
     const isStopped = () => this.running !== job || !this.list.isAt(folder);
     const limitSeconds = config<number>(ConfigItem.FolderSizeTimeLimit) ?? 10;
     return { job, previous, isStopped, limitSeconds };
@@ -223,7 +224,7 @@ export class SizeCalculator {
         size.timedOut ||= result.timedOut;
         stoppedFolders += result.timedOut ? 1 : 0;
         this.sizes.set(root, {
-          text: `$(sync~spin) Σ ${sizeString(size.bytes)} so far (${i + 1} of ${folders.length} folders)`,
+          text: `$(sync~spin) ${l10n.t("Σ {0} so far ({1} of {2} folders)", sizeString(size.bytes), i + 1, folders.length)}`,
         });
         // Not more often, as that could undo a move of the selection.
         if (Date.now() - lastShown > 700) {
@@ -235,7 +236,11 @@ export class SizeCalculator {
     } catch (error) {
       if (!isStopped()) {
         vscode.window.showErrorMessage(
-          `Can't calculate the size of "${root}": ${errorMessage(error)}`,
+          l10n.t(
+            'Can\'t calculate the size of "{0}": {1}',
+            root,
+            errorMessage(error),
+          ),
         );
       }
     }
@@ -243,7 +248,14 @@ export class SizeCalculator {
       return;
     }
     if (total && !wasStopped) {
-      const note = `${stoppedFolders} folder${stoppedFolders === 1 ? "" : "s"} stopped after ${limitSeconds}s`;
+      const note =
+        stoppedFolders === 1
+          ? l10n.t("1 folder stopped after {0}s", limitSeconds)
+          : l10n.t(
+              "{0} folders stopped after {1}s",
+              stoppedFolders,
+              limitSeconds,
+            );
       this.sizes.set(root, { size: total, note });
     } else {
       this.sizes.forget(root);

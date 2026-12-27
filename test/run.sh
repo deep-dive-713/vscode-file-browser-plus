@@ -3,7 +3,7 @@
 # FBP_CODE: the VS Code program. FBP_WORK and FBP_RUNS: where to write (see common.sh).
 # FBP_NO_BUILD=1: use the last build, for running two of these at the same time.
 . "$(dirname "$0")/common.sh"
-ALL="2 4 12 20A 20B 21 23 25 26 27 28 29 30 31 32 33 34 35"
+ALL="2 4 12 20A 20B 21 23 25 26 27 28 29 30 31 32 33 34 35 36"
 [ -n "${FBP_NO_BUILD:-}" ] || bash "$ROOT/test/build.sh" >/dev/null || exit 1
 failed=0
 for suite in ${@:-$ALL}; do
@@ -20,6 +20,12 @@ for suite in ${@:-$ALL}; do
   # Without the Git extension, as it asks about the repository around the listed files.
   locale=--locale=ja
   [ "$suite" = 2 ] || [ "$suite" = 4 ] && locale=
+  # The others start without a language pack, so their texts stay English.
+  if [ "$suite" = 36 ]; then
+    mkdir -p "$ud"
+    printf '{"ja":{"hash":"test","extensions":[{"extensionIdentifier":{"id":"test.language-pack-ja"},"version":"1.0.0"}],"translations":{"vscode":"%s"},"label":"ja"}}' \
+      "$(native "$ROOT/test/language-pack.json")" > "$ud/languagepacks.json"
+  fi
   timeout $((200 * ${FBP_SLOW:-1})) env -u ELECTRON_RUN_AS_NODE FBP_PART=$part FBP_KEEP=1 FBP_PORT=$port \
     FBP_FX="$(native "$WORK/fx")" FBP_OUT="$(native "$out")" \
     FBP_BIG="${FBP_BIG:-$(native "$ROOT/node_modules")}" \

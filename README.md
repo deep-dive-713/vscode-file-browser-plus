@@ -1,5 +1,7 @@
 # File Browser Plus
 
+English | [日本語](README.ja.md)
+
 An integrated, keyboard driven file selector for VS Code, with details and file operations like
 those of Emacs's dired: permissions, owners, sizes, `chmod`, marking several files, and more.
 
@@ -181,6 +183,8 @@ These are from the original File Browser.
 
 ## Good to know
 
+- The texts are in English or Japanese, following the display language of VS Code. With any other
+  language, they are in English.
 - Details, sorting by date or size, permissions and folder sizes work only for files on a disk. That
   includes the other computer with Remote - SSH, and WSL, where the extension runs on that side.
 - To copy settings and keys from the original File Browser, change `file-browser.` to

@@ -2,6 +2,7 @@ import {
   QuickPickItem,
   QuickInputButton,
   FileType,
+  l10n,
   Position,
   ThemeColor,
   ThemeIcon,
@@ -21,18 +22,18 @@ export const OPEN_TO_SIDE_KEY =
 
 export const openToSideButton: QuickInputButton = {
   iconPath: new ThemeIcon("split-horizontal"),
-  tooltip: `Open to the side (${OPEN_TO_SIDE_KEY})`,
+  tooltip: l10n.t("Open to the side ({0})", OPEN_TO_SIDE_KEY),
 };
 
 /** For the mouse, as a click on an item opens it instead of selecting it. */
 export const itemActionsButton: QuickInputButton = {
   iconPath: new ThemeIcon("ellipsis"),
-  tooltip: "Actions (Ctrl + A)",
+  tooltip: l10n.t("Actions (Ctrl + A)"),
 };
 
 export const markButton: QuickInputButton = {
   iconPath: new ThemeIcon("check"),
-  tooltip: "Mark or unmark (Ctrl + M)",
+  tooltip: l10n.t("Mark or unmark (Ctrl + M)"),
 };
 
 const MARKED_ICON = new ThemeIcon("check", new ThemeColor("charts.green"));
@@ -112,7 +113,9 @@ export function isDot(item: FileItem): boolean {
 function describeDot(item: FileItem) {
   item.description =
     item.extraDescription ??
-    (item.action === Action.CurrentFolder ? "This folder" : "Parent folder");
+    (item.action === Action.CurrentFolder
+      ? l10n.t("This folder")
+      : l10n.t("Parent folder"));
 }
 
 /**

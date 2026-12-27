@@ -48,6 +48,7 @@ First release as File Browser Plus, a fork of `bodil.file-browser` 0.2.11.
   - Preview the selected file with `Ctrl + P`. This is off by default.
   - Hide or show dotfiles with `Ctrl + I`.
   - The list is updated when something in the folder changes.
+- Texts in Japanese, when that is the display language of VS Code. The README is in Japanese, too.
 - Settings for all of this. See the README.
 
 ### CHANGED

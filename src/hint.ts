@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { QuickPick, QuickPickItem } from "vscode";
+import { l10n, QuickPick, QuickPickItem } from "vscode";
 import { alignColumns } from "./columns";
 
 /** Put the keys in one text that breaks only between them. */
@@ -54,10 +54,13 @@ export function chooseKey(keys: Key[]): Promise<Key | undefined> {
     description: texts[i].text,
   }));
   picker.matchOnDescription = true;
-  picker.title = "Keys";
+  picker.title = l10n.t("Keys");
   picker.buttons = [vscode.QuickInputButtons.Back];
   picker.onDidTriggerButton(() => picker.hide());
-  const hint = keyHint("Enter: run", "Esc or Ctrl + H: back to the files");
+  const hint = keyHint(
+    l10n.t("Enter: run"),
+    l10n.t("Esc or Ctrl + H: back to the files"),
+  );
   if (!showKeys(picker, hint)) {
     picker.placeholder = hint;
   }

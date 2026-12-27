@@ -1,10 +1,18 @@
 import * as OSPath from "path";
 import * as vscode from "vscode";
-import { FileType, QuickInputButton, Uri, ViewColumn } from "vscode";
+import { FileType, l10n, QuickInputButton, Uri, ViewColumn } from "vscode";
 
 import { Result, None, Option, Some } from "@bodil/opt";
 import { action, Action } from "./action";
+import {
+  Choosing,
+  choosingHelp,
+  choosingHint,
+  choosingTitle,
+  hereLabel,
+} from "./choosing";
 import { config, ConfigItem } from "./config";
+import { countItems } from "./counts";
 import { chooseDateFormat } from "./dates";
 import {
   bestMatch,
@@ -47,12 +55,7 @@ import {
 import { chooseKey, keyHint, showKeys } from "./hint";
 import { dotActions, fileActions, folderActions } from "./itemactions";
 import { ListButton, listButtons, listKeys } from "./keys";
-import {
-  chooseMarkedAction,
-  confirmDelete,
-  countItems,
-  MarkedAction,
-} from "./marks";
+import { chooseMarkedAction, confirmDelete, MarkedAction } from "./marks";
 import { lookUpOwner } from "./owners";
 import { endsWithPathSeparator, isPartOfNetworkPath, Path } from "./path";
 import { changePermissions, modeHint } from "./permissions";
@@ -178,7 +181,7 @@ export class FileBrowser {
     // Long names go on there.
     this.current.matchOnDetail = true;
     this.current.buttons = listButtons;
-    this.current.placeholder = "Preparing the file list...";
+    this.current.placeholder = l10n.t("Preparing the file list...");
     this.current.onDidHide(() => {
       if (this.ownHides > 0) {
         // This may arrive only after the list was shown again.
@@ -270,16 +273,16 @@ export class FileBrowser {
   }
 
   /** What the user chooses a folder (or the file to compare with) for, if anything. */
-  get choosing(): { verb: string; what: string } | undefined {
+  get choosing(): Choosing | undefined {
     if (this.saving) {
-      return { verb: "Save", what: `"${this.saving.name}"` };
+      return { kind: "save", what: `"${this.saving.name}"` };
     }
     if (this.comparing) {
-      return { verb: "Compare", what: `"${this.comparing.name}"` };
+      return { kind: "compare", what: `"${this.comparing.name}"` };
     }
     return (
       this.transfer && {
-        verb: this.transfer.move ? "Move" : "Copy",
+        kind: this.transfer.move ? "move" : "copy",
         what:
           this.transfer.items.length === 1
             ? `"${this.transfer.items[0].name}"`
@@ -304,33 +307,46 @@ export class FileBrowser {
   /** What can be done now, in one line. */
   private hint(): string {
     if (this.inActions) {
-      return keyHint("Enter: run", "←: back to the list");
-    }
-    if (this.saving) {
-      return "Go to a folder with ←/→ or Ctrl + B, then type a file name and press Enter";
-    }
-    if (this.comparing) {
-      return "Go to the other file with ←/→ or Ctrl + B, and press Enter on it";
+      return keyHint(l10n.t("Enter: run"), l10n.t("←: back to the list"));
     }
     if (this.choosing) {
-      return `Go to a folder with ←/→ or Ctrl + B, then choose "${this.choosing.verb} … here"`;
+      return choosingHint(this.choosing);
     }
     const order =
       canUseNodeFs(this.path.uri) && !this.searching ? sortOrder() : "name";
     const states = [
       {
-        names: "Searching subfolders",
-        contents: "Searching text in files",
+        names: l10n.t("Searching subfolders"),
+        contents: l10n.t("Searching text in files"),
         none: "",
       }[this.search ?? "none"],
-      { name: "", modified: "Newest first", size: "Largest first" }[order],
-      this.marked.size > 0
-        ? `${this.marked.size} marked${this.markedSize ? ` (${this.markedSize})` : ""}, Ctrl + A: actions on them`
-        : "",
-      previewWanted() ? "Preview on" : "",
-      dotfilesHidden() ? "Dotfiles hidden" : "",
+      {
+        name: "",
+        modified: l10n.t("Newest first"),
+        size: l10n.t("Largest first"),
+      }[order],
+      this.markedHint(),
+      previewWanted() ? l10n.t("Preview on") : "",
+      dotfilesHidden() ? l10n.t("Dotfiles hidden") : "",
     ];
-    return keyHint(...states.filter((state) => state), "Ctrl + H: show keys");
+    return keyHint(
+      ...states.filter((state) => state),
+      l10n.t("Ctrl + H: show keys"),
+    );
+  }
+
+  private markedHint(): string {
+    const count = this.marked.size;
+    if (count === 0) {
+      return "";
+    }
+    return this.markedSize
+      ? l10n.t(
+          "{0} marked ({1}), Ctrl + A: actions on them",
+          count,
+          this.markedSize,
+        )
+      : l10n.t("{0} marked, Ctrl + A: actions on them", count);
   }
 
   /** Show the hint below the input, or inside it in versions of VS Code that can't. */
@@ -338,12 +354,16 @@ export class FileBrowser {
     const shown = showKeys(this.current, this.hint());
     if (this.ready) {
       const text = this.saving
-        ? "Type a file name to save in this folder"
+        ? l10n.t("Type a file name to save in this folder")
         : this.search === "contents"
-          ? "Type the text to find (add a pattern such as *.ts to look in those files only)"
+          ? l10n.t(
+              "Type the text to find (add a pattern such as *.ts to look in those files only)",
+            )
           : this.searching
-            ? "Type a part of a path, a pattern such as *.ts, or end with / for folders only"
-            : "Type a file name here to search or open a new file";
+            ? l10n.t(
+                "Type a part of a path, a pattern such as *.ts, or end with / for folders only",
+              )
+            : l10n.t("Type a file name here to search or open a new file");
       this.current.placeholder = shown ? text : `${this.hint()} · ${text}`;
     }
   }
@@ -362,14 +382,12 @@ export class FileBrowser {
       return path;
     }
     if (this.search === "contents") {
-      return `Text in files: ${path} and subfolders`;
+      return l10n.t("Text in files: {0} and subfolders", path);
     }
     if (this.searching) {
-      return `${path} and subfolders`;
+      return l10n.t("{0} and subfolders", path);
     }
-    const choosing = this.choosing;
-    const to = this.comparing ? "with" : "to";
-    return choosing ? `${choosing.verb} ${choosing.what} ${to}: ${path}` : path;
+    return this.choosing ? choosingTitle(this.choosing, path) : path;
   }
 
   /**
@@ -414,7 +432,11 @@ export class FileBrowser {
         this.items = [];
         this.current.items = [];
         vscode.window.showErrorMessage(
-          `Can't list "${this.path.fsPath}": ${errorMessage(error)}`,
+          l10n.t(
+            'Can\'t list "{0}": {1}',
+            this.path.fsPath,
+            errorMessage(error),
+          ),
         );
       }
     }
@@ -461,7 +483,10 @@ export class FileBrowser {
       }
     } else {
       this.items = [
-        action("$(new-folder) Create this folder", Action.NewFolder),
+        action(
+          `$(new-folder) ${l10n.t("Create this folder")}`,
+          Action.NewFolder,
+        ),
       ];
       this.current.items = this.items;
     }
@@ -494,13 +519,12 @@ export class FileBrowser {
     updateDescriptions(items);
     this.keepMarks(items, path);
     if (this.choosing) {
-      const { verb, what } = this.choosing;
       const run = this.saving ? Action.SaveHere : Action.TransferHere;
       items.unshift(
         ...(this.comparing
           ? []
-          : [action(`$(check) ${verb} ${what} here`, run)]),
-        action("$(close) Cancel", Action.CancelTransfer),
+          : [action(`$(check) ${hereLabel(this.choosing)}`, run)]),
+        action(`$(close) ${l10n.t("Cancel")}`, Action.CancelTransfer),
       );
     }
     if (!this.comparing && !this.saving && !this.transfer) {
@@ -541,7 +565,7 @@ export class FileBrowser {
   /** Take the name of the selected item off the path. */
   private popName(): string {
     return this.path.pop().getOrElse(() => {
-      throw new Error("There is no file or folder above this one");
+      throw new Error(l10n.t("There is no file or folder above this one"));
     });
   }
 
@@ -740,9 +764,17 @@ export class FileBrowser {
         this.walking = false;
         this.current.busy = false;
         if (end === "maxItems") {
-          this.current.title = `${this.title()} (only the first ${maxItems} items)`;
+          this.current.title = l10n.t(
+            "{0} (only the first {1} items)",
+            this.title(),
+            maxItems,
+          );
         } else if (end === "timeLimit") {
-          this.current.title = `${this.title()} (incomplete: stopped after ${seconds}s)`;
+          this.current.title = l10n.t(
+            "{0} (incomplete: stopped after {1}s)",
+            this.title(),
+            seconds,
+          );
         }
         publish();
       });
@@ -846,15 +878,15 @@ export class FileBrowser {
     publish();
     this.current.busy = false;
     const seconds = limits.timeLimitMs / 1000;
-    const note =
+    const title = this.title();
+    this.current.title =
       end === "maxItems"
-        ? ` (only the first ${MAX_MATCHES} lines)`
+        ? l10n.t("{0} (only the first {1} lines)", title, MAX_MATCHES)
         : end === "timeLimit"
-          ? ` (incomplete: stopped after ${seconds}s)`
+          ? l10n.t("{0} (incomplete: stopped after {1}s)", title, seconds)
           : found.length === 0
-            ? " (not found)"
-            : "";
-    this.current.title = this.title() + note;
+            ? l10n.t("{0} (not found)", title)
+            : title;
   }
 
   /** Switch between this folder and everything under it, keeping the typed text. */
@@ -886,7 +918,7 @@ export class FileBrowser {
     }
     if (!canUseNodeFs(this.path.uri)) {
       vscode.window.showInformationMessage(
-        "Only files on a disk can be sorted",
+        l10n.t("Only files on a disk can be sorted"),
       );
       return;
     }
@@ -1126,8 +1158,8 @@ export class FileBrowser {
       label: `$(new-file) ${value}`,
       name: value,
       description: this.saving
-        ? "Save here under this name"
-        : "Open as new file",
+        ? l10n.t("Save here under this name")
+        : l10n.t("Open as new file"),
       alwaysShow: true,
       action: this.saving ? Action.SaveHere : Action.NewFile,
     };
@@ -1167,7 +1199,7 @@ export class FileBrowser {
         label: `$(go-to-file) ${target}`,
         name: value,
         target,
-        description: `Go to line ${spec.position.line + 1}`,
+        description: l10n.t("Go to line {0}", spec.position.line + 1),
         alwaysShow: true,
         action: Action.GoToLine,
       },
@@ -1188,9 +1220,11 @@ export class FileBrowser {
         action: Action.GoToPlace,
       }));
       const typedItem = {
-        label: this.saving
-          ? "$(new-file) Save under the typed name"
-          : "$(new-file) Open the typed name as a new file (or name:line)",
+        label: `$(new-file) ${
+          this.saving
+            ? l10n.t("Save under the typed name")
+            : l10n.t("Open the typed name as a new file (or name:line)")
+        }`,
         name: "",
         typed: true,
         alwaysShow: true,
@@ -1410,7 +1444,7 @@ export class FileBrowser {
     }
     if (this.searching) {
       vscode.window.showInformationMessage(
-        "Items can be marked in a folder, not while searching",
+        l10n.t("Items can be marked in a folder, not while searching"),
       );
       return;
     }
@@ -1477,7 +1511,7 @@ export class FileBrowser {
         await deleteItems(
           items.map((item) => ({
             uri: this.path.append(item.name).uri,
-            what: `${itemIsDir(item) ? "folder" : "file"} "${item.name}"`,
+            name: item.name,
             recursive: itemIsDir(item),
           })),
         );
@@ -1520,7 +1554,7 @@ export class FileBrowser {
       this.path.equals(folder) &&
       this.marked.size === items.length &&
       items.every((item) => this.marked.has(item.name));
-    this.markedSize = "calculating…";
+    this.markedSize = l10n.t("calculating…");
     this.showHint();
     let total = 0;
     let atLeast = false;
@@ -1668,7 +1702,7 @@ export class FileBrowser {
     const { uri: left, name } = this.comparing;
     if (new Path(left).equals(new Path(uri))) {
       vscode.window.showInformationMessage(
-        "Choose another file to compare with",
+        l10n.t("Choose another file to compare with"),
       );
       return;
     }
@@ -1699,7 +1733,7 @@ export class FileBrowser {
       .finally(() => this.preview.closeShown(uri))
       .then(undefined, (error) =>
         vscode.window.showErrorMessage(
-          `Can't open "${uri.fsPath}": ${errorMessage(error)}`,
+          l10n.t('Can\'t open "{0}": {1}', uri.fsPath, errorMessage(error)),
         ),
       );
   }
@@ -1711,7 +1745,7 @@ export class FileBrowser {
   async openNewFile(uri: Uri): Promise<boolean> {
     const stat = (await Result.await(vscode.workspace.fs.stat(uri))).unwrap();
     if (isFolder(stat)) {
-      vscode.window.showErrorMessage(`"${uri.fsPath}" is a folder`);
+      vscode.window.showErrorMessage(l10n.t('"{0}" is a folder', uri.fsPath));
       return false;
     }
     this.openFile(stat ? uri : uri.with({ scheme: "untitled" }));
@@ -1723,7 +1757,6 @@ export class FileBrowser {
     const stat = await vscode.workspace.fs.stat(uri);
     const isDir = isFolder(stat);
     const fileName = this.popName();
-    const fileType = isDir ? "folder" : "file";
     const workspaceFolder = this.path
       .getWorkspaceFolder()
       .map((wsf) => wsf.uri);
@@ -1734,7 +1767,9 @@ export class FileBrowser {
     const startSelection = relPath.length - fileName.length;
     const endSelection = startSelection + (fileName.length - extension.length);
     const result = await vscode.window.showInputBox({
-      prompt: `Enter the new ${fileType} name`,
+      prompt: isDir
+        ? l10n.t("Enter the new folder name")
+        : l10n.t("Enter the new file name"),
       value: relPath,
       valueSelection: [startSelection, endSelection],
     });
@@ -1748,7 +1783,9 @@ export class FileBrowser {
         this.file = Some(OSPath.basename(result));
       } else {
         vscode.window.showErrorMessage(
-          `Failed to rename ${fileType} "${fileName}"`,
+          isDir
+            ? l10n.t('Failed to rename folder "{0}"', fileName)
+            : l10n.t('Failed to rename file "{0}"', fileName),
         );
       }
     }
@@ -1759,10 +1796,10 @@ export class FileBrowser {
     const dir = this.folderPath();
     await this.whileHidden(async () => {
       const name = await vscode.window.showInputBox({
-        prompt: `New folder in ${dir.fsPath}`,
-        placeHolder: "Folder name (use / to create nested folders)",
+        prompt: l10n.t("New folder in {0}", dir.fsPath),
+        placeHolder: l10n.t("Folder name (use / to create nested folders)"),
         validateInput: (value) =>
-          value.trim() === "" ? "Enter a folder name" : undefined,
+          value.trim() === "" ? l10n.t("Enter a folder name") : undefined,
       });
       this.path = dir;
       this.inActions = false;
@@ -1775,7 +1812,9 @@ export class FileBrowser {
         if (created.isOk()) {
           this.file = Some(name.trim().split(/[\\/]/)[0]);
         } else {
-          vscode.window.showErrorMessage(`Failed to create folder "${name}"`);
+          vscode.window.showErrorMessage(
+            l10n.t('Failed to create folder "{0}"', name),
+          );
         }
       }
     });
@@ -1787,10 +1826,10 @@ export class FileBrowser {
     const dir = this.folderPath();
     const isOpen = await this.whileHidden(async () => {
       const name = await vscode.window.showInputBox({
-        prompt: `New file in ${dir.fsPath}`,
-        placeHolder: "File name",
+        prompt: l10n.t("New file in {0}", dir.fsPath),
+        placeHolder: l10n.t("File name"),
         validateInput: (value) =>
-          value.trim() === "" ? "Enter a file name" : undefined,
+          value.trim() === "" ? l10n.t("Enter a file name") : undefined,
       });
       return (
         name !== undefined &&
@@ -1836,7 +1875,7 @@ export class FileBrowser {
     const item = this.current.activeItems[0];
     if (item?.action === Action.ParentFolder) {
       vscode.window.showInformationMessage(
-        "Go to the parent folder and calculate the size of . there",
+        l10n.t("Go to the parent folder and calculate the size of . there"),
       );
       return;
     }
@@ -1850,13 +1889,13 @@ export class FileBrowser {
     }
     if (!item || !(itemIsDir(item) || isDot(item))) {
       vscode.window.showInformationMessage(
-        "Select a folder to calculate its size",
+        l10n.t("Select a folder to calculate its size"),
       );
       return;
     }
     if (!canUseNodeFs(this.path.uri)) {
       vscode.window.showInformationMessage(
-        "Only the size of folders on a disk can be calculated",
+        l10n.t("Only the size of folders on a disk can be calculated"),
       );
       return;
     }
@@ -1911,14 +1950,17 @@ export class FileBrowser {
     const uri = this.path.uri;
     await this.whileHidden(async () => {
       const recursive = isFolder(await vscode.workspace.fs.stat(uri));
-      const what = `${recursive ? "folder" : "file"} "${this.popName()}"`;
-      const goAhead = `$(trash) Move the ${what} to the trash`;
+      const name = this.popName();
+      const toTrash = recursive
+        ? l10n.t('Move the folder "{0}" to the trash', name)
+        : l10n.t('Move the file "{0}" to the trash', name);
+      const goAhead = `$(trash) ${toTrash}`;
       const result = await vscode.window.showQuickPick(
-        ["$(close) Cancel", goAhead],
+        [`$(close) ${l10n.t("Cancel")}`, goAhead],
         {},
       );
       if (result === goAhead) {
-        await deleteItems([{ uri, what, recursive }]);
+        await deleteItems([{ uri, name, recursive }]);
       }
     });
     this.inActions = false;
@@ -1926,11 +1968,9 @@ export class FileBrowser {
   }
 
   private askForFolder() {
-    vscode.window.showInformationMessage(
-      this.saving
-        ? "That file exists already. Type another name, or go to another folder."
-        : `Go to a folder and choose "${this.choosing?.verb} … here"`,
-    );
+    if (this.choosing) {
+      vscode.window.showInformationMessage(choosingHelp(this.choosing));
+    }
   }
 
   /** Save the new file in the listed folder, asking for its name if none was typed. */
@@ -1954,7 +1994,7 @@ export class FileBrowser {
       await saveTo(document, target);
     } catch (error) {
       vscode.window.showErrorMessage(
-        `Failed to save "${target.fsPath}": ${errorMessage(error)}`,
+        l10n.t('Failed to save "{0}": {1}', target.fsPath, errorMessage(error)),
       );
     }
   }
@@ -1989,7 +2029,9 @@ export class FileBrowser {
     const path = this.typedPath(file);
     const stat = await statIfExists(path.uri).catch(() => undefined);
     if (!isFile(stat)) {
-      vscode.window.showErrorMessage(`Can't find the file "${path.fsPath}"`);
+      vscode.window.showErrorMessage(
+        l10n.t('Can\'t find the file "{0}"', path.fsPath),
+      );
       return;
     }
     this.openFile(path.uri, ViewColumn.Active, position);
@@ -2035,7 +2077,7 @@ export class FileBrowser {
   async goTo(path: Path) {
     const stat = (await path.stat()).unwrap();
     if (!stat) {
-      vscode.window.showErrorMessage(`Can't find "${path.fsPath}"`);
+      vscode.window.showErrorMessage(l10n.t('Can\'t find "{0}"', path.fsPath));
     } else if (isFolder(stat)) {
       this.inActions = false;
       await this.stepIntoFolder(path);
@@ -2070,7 +2112,7 @@ export class FileBrowser {
     const count = vscode.workspace.workspaceFolders?.length ?? 0;
     if (!vscode.workspace.updateWorkspaceFolders(count, 0, { uri })) {
       vscode.window.showErrorMessage(
-        `Failed to add "${uri.fsPath}" to the workspace`,
+        l10n.t('Failed to add "{0}" to the workspace', uri.fsPath),
       );
     }
   }
@@ -2085,11 +2127,13 @@ export class FileBrowser {
       await vscode.env.clipboard.writeText(path);
     } catch (error) {
       vscode.window.showErrorMessage(
-        `Can't copy the path: ${errorMessage(error)}`,
+        l10n.t("Can't copy the path: {0}", errorMessage(error)),
       );
       return;
     }
-    vscode.window.showInformationMessage(`Copied to the clipboard: ${path}`);
+    vscode.window.showInformationMessage(
+      l10n.t("Copied to the clipboard: {0}", path),
+    );
   }
 
   /** Open a terminal in the selected folder, or in the folder of the selected file. */
@@ -2133,7 +2177,11 @@ export class FileBrowser {
           } catch (error) {
             // For example, VS Code asks to allow a server in its settings first.
             vscode.window.showErrorMessage(
-              `Can't open "${path.fsPath}": ${errorMessage(error)}`,
+              l10n.t(
+                'Can\'t open "{0}": {1}',
+                path.fsPath,
+                errorMessage(error),
+              ),
             );
             break;
           }
