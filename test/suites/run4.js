@@ -2,9 +2,11 @@ const vscode = require('vscode'), fs = require('fs'), path = require('path'), os
 exports.run = async () => {
     const log = []; let bad = 0;
     const ck = (n, c, x = '') => { if (!c) bad++; log.push((c ? 'ok ' : 'NG ') + n + ' ' + (c ? '' : JSON.stringify(x))); };
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const pause = (ms) => new Promise((r) => setTimeout(r, ms * (process.env.FBP_SLOW || 1)));
+    // Until the window has caught up too: it reports the selected item late.
+    const sleep = async (ms) => { await pause(ms); await vscode.commands.executeCommand('setContext', 'fbpTest', 1); };
     const until = async (f, ms = 5000) => { const t = Date.now(); while (Date.now() - t < ms) { if (f()) return true; await sleep(20); } return false; };
-    const win = process.platform === 'win32';
+    const win = process.platform === 'win32', mac = process.platform === 'darwin';
     const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fbp4-')));
     const w = (p, t) => { fs.mkdirSync(path.dirname(path.join(base, p)), { recursive: true }); fs.writeFileSync(path.join(base, p), t ?? p); };
     const rd = (p) => fs.readFileSync(path.join(base, p), 'utf8');
@@ -104,16 +106,17 @@ exports.run = async () => {
             const { execSync } = require('child_process'); const sh = (c) => execSync(c, { cwd: base }).toString().trim();
             b = await open(); await sleep(300); const me = sh('id -un') + ' ' + sh('id -gn'); const row = (n) => b.items.find((i) => i.name === n)?.description || '';
             ck('owner and mode shown', row('a.txt').replace(/\s+/g, ' ').includes(me) && /^\s*-rw/.test(row('a.txt')), row('a.txt')); log.push('row: ' + row('a.txt'));
-            b = await open('/etc'); await sleep(300); ck('root files', /root\s+root/.test(row('passwd')) && /shadow/.test(row('shadow')), [row('passwd'), row('shadow')]);
+            b = await open('/etc'); await sleep(300); const [group, secret, owner] = mac ? ['wheel', 'sudoers', /root\s+wheel/] : ['root', 'shadow', /shadow/]; ck('root files', new RegExp('root\\s+' + group).test(row('passwd')) && owner.test(row(secret)), [row('passwd'), row(secret)]);
             // chmod via UI
             b = await open(); await actionsOf(b, 'a.txt'); ck('mode in action', /now -rw/.test(item(b, /Change perm/).label)); answers = ['u+x']; await b.runAction(item(b, /Change perm/)); ck('chmod u+x', (fs.statSync(path.join(base, 'a.txt')).mode & 0o100) !== 0, errs);
             fs.symlinkSync('a.txt', path.join(base, 'ln')); b = await open(); ck('link target shown', /→ a.txt/.test(row('ln')), row('ln')); await actionsOf(b, 'ln'); answers = ['640']; await b.runAction(item(b, /Change perm/)); ck('chmod through link', (fs.statSync(path.join(base, 'a.txt')).mode & 0o777) === 0o640, errs);
             b = await open(); await actionsOf(b, 'dir'); answers = [/chmod -R/, 'go-rwx', /Change the/]; asked = []; await b.runAction(item(b, /Change perm/)); ck('chmod -R', (fs.statSync(path.join(base, 'dir/sub/two.txt')).mode & 0o77) === 0, errs); ck('x warning', asked[1].validateInput('644')?.severity === 2 && asked[1].validateInput('a+X') === undefined && typeof asked[1].validateInput('zz') === 'string');
             b = await open(); await actionsOf(b, 'dir'); answers = [/Only the folder/, '711']; await b.runAction(item(b, /Change perm/)); ck('only folder', (fs.statSync(path.join(base, 'dir')).mode & 0o777) === 0o711 && (fs.statSync(path.join(base, 'dir/sub')).mode & 0o77) === 0);
             // other disk
-            const shm = fs.mkdtempSync('/dev/shm/fbp4-'); w('xdev/s/f.txt'); fs.chmodSync(path.join(base, 'xdev/s/f.txt'), 0o750); fs.symlinkSync('f.txt', path.join(base, 'xdev/s/l'));
+            let disk; if (mac) { disk = sh('hdiutil attach -nomount ram://40960'); sh(`diskutil erasevolume HFS+ fbp4disk ${disk}`); }
+            const shm = fs.mkdtempSync(mac ? '/Volumes/fbp4disk/fbp4-' : '/dev/shm/fbp4-'); w('xdev/s/f.txt'); fs.chmodSync(path.join(base, 'xdev/s/f.txt'), 0o750); fs.symlinkSync('f.txt', path.join(base, 'xdev/s/l'));
             b = await xfer('xdev', shm, /Move this folder/, []); ck('move to other disk', fs.existsSync(shm + '/xdev/s/f.txt') && !has('xdev') && (fs.statSync(shm + '/xdev/s/f.txt').mode & 0o777) === 0o750 && fs.lstatSync(shm + '/xdev/s/l').isSymbolicLink(), errs);
-            fs.rmSync(shm, { recursive: true });
+            fs.rmSync(shm, { recursive: true }); if (mac) sh(`hdiutil detach -force ${disk}`);
             w('lk/big/data'); fs.symlinkSync('big', path.join(base, 'lk/l')); fs.symlinkSync('nowhere', path.join(base, 'lk/broken')); fs.chmodSync(path.join(base, 'lk/big'), 0o555);
             b = await xfer('lk', 'many', /Copy this folder/, []); ck('links copied as links, read-only folder', fs.readlinkSync(path.join(base, 'many/lk/l')) === 'big' && fs.readlinkSync(path.join(base, 'many/lk/broken')) === 'nowhere' && (fs.statSync(path.join(base, 'many/lk/big')).mode & 0o777) === 0o555 && has('many/lk/big/data'), errs);
             fs.chmodSync(path.join(base, 'lk/big'), 0o755); fs.chmodSync(path.join(base, 'many/lk/big'), 0o755);

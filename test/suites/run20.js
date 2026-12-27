@@ -1,5 +1,6 @@
 const vscode=require('vscode'),fs=require('fs'),path=require('path'),os=require('os');
-exports.run=async()=>{const log=[];const sleep=ms=>new Promise(r=>setTimeout(r,ms));const win=process.platform==='win32';
+const mac=process.platform==='darwin';
+exports.run=async()=>{const log=[];const pause=ms=>new Promise(r=>setTimeout(r,ms*(process.env.FBP_SLOW||1)));/* until the window has caught up too */const sleep=async ms=>{await pause(ms);await vscode.commands.executeCommand('setContext','fbpTest',1)};const win=process.platform==='win32';
 const base=vscode.Uri.file(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'fbp20-')))).fsPath;const p=(...a)=>path.join(base,...a);
 const ck=(n,c,x)=>log.push((c?'ok ':'NG ')+n+(c?'':' '+JSON.stringify(x)));
 const until=async(f,ms=5000)=>{const t=Date.now();while(Date.now()-t<ms){if(await f())return true;await sleep(40)}return false};
@@ -73,7 +74,7 @@ const fresh=async(content,language)=>{const d=await vscode.workspace.openTextDoc
 const startSave=async d=>{await until(()=>m.active.value?.saving);b=m.active.value;b.current.ignoreFocusOut=true;await until(()=>!b.updating);await b.stepIntoFolder(b.path.constructor.fromFilePath(d));await sleep(400)};
 await fresh('import os\n日本語','python');vscode.window.activeTextEditor.selection=new vscode.Selection(1,1,1,1);
 ck('button in the editor title',await dom(`[...document.querySelectorAll('.editor-actions .action-label')].some(e=>/Save New File/.test(e.getAttribute('aria-label')||e.title))`));
-await key('S',83,10);ck('Ctrl+Shift+S',!!m.active.value?.saving,m.active.value);await startSave(base);ck('title',/^Save "Untitled-\d+\.py" to: /.test(b.current.title),b.current.title);await shot('save');
+await key('S',83,mac?12:10);ck('Ctrl+Shift+S',!!m.active.value?.saving,m.active.value);await startSave(base);ck('title',/^Save "Untitled-\d+\.py" to: /.test(b.current.title),b.current.title);await shot('save');
 await b.stepIntoFolder(b.path.append('sub'));b.current.value='mi';await sleep(400);await b.stepOut();b.current.value='mid';await sleep(500);ck('typed name is selected, not mid.py',act(b)?.name==='mid'&&/Save here/.test(act(b)?.description),act(b));await shot('save_typed');
 b.current.value='mid.py';await sleep(500);infos.length=0;await key('Enter',13,0);ck('existing name is refused',!b.disposed&&/exists/.test(infos[0]||'')&&fs.readFileSync(p('mid.py'),'utf8')==='print(1)\n',infos);
 b.current.value='out1.py';await sleep(500);await key('Enter',13,0);await sleep(900);ck('saved',fs.existsSync(p('out1.py'))&&fs.readFileSync(p('out1.py'),'utf8').replace(/\r/g,'')==='import os\n日本語',infos);

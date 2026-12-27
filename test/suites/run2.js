@@ -2,7 +2,7 @@ const vscode=require('vscode'),fs=require('fs'),path=require('path');
 exports.run=async()=>{
  const mark=process.env.FBP_OUT+'.mark';if(fs.existsSync(mark)){fs.appendFileSync(process.env.FBP_OUT,'after restart: '+(vscode.workspace.workspaceFolders||[]).map(f=>f.name).join()+'\n');return;}
  const log=[];let bad=0;const ck=(n,c,x='')=>{if(!c)bad++;log.push((c?'ok ':'NG ')+n+' '+(c?'':JSON.stringify(x)));};
- const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+ const pause=ms=>new Promise(r=>setTimeout(r,ms*(process.env.FBP_SLOW||1)));/* until the window has caught up too */const sleep=async ms=>{await pause(ms);await vscode.commands.executeCommand('setContext','fbpTest',1)};
  const until=async(f,ms=4000)=>{const t=Date.now();while(Date.now()-t<ms){if(f())return true;await sleep(20);}return false;};
  try{
  const ext=vscode.extensions.getExtension('deep-dive-713.file-browser-plus');await ext.activate();
@@ -82,7 +82,7 @@ exports.run=async()=>{
  const labels=b=>b.items.map(i=>i.label).join('|');
  [b,P]=await open();b.current.value=path.parse(fx).root;await sleep(900);ck('drive root',b.path.fsPath.toLowerCase()===path.parse(fx).root.toLowerCase()&&b.items.length>3,b.path.fsPath);
  [b,P]=await open();b.current.value='/';await sleep(900);ck('slash root',b.path.fsPath.toLowerCase()===path.parse(fx).root.toLowerCase(),b.path.fsPath);
- b.current.value=fx.replace(/\//g,'\\')+'\\src\\';await sleep(500);ck('absolute folder',b.path.fsPath.toLowerCase()===path.join(fx,'src').toLowerCase()&&b.items.some(i=>i.name==='in.txt'),b.path.fsPath);
+ b.current.value=path.join(fx,'src')+path.sep;await sleep(500);ck('absolute folder',b.path.fsPath.toLowerCase()===path.join(fx,'src').toLowerCase()&&b.items.some(i=>i.name==='in.txt'),b.path.fsPath);
  await b.stepOut();await sleep(300);ck('step out after absolute',b.items.some(i=>i.name==='README.md')&&act(b)?.name==='src',[b.path.fsPath,act(b)?.name]);
  b.current.value='src/lib/';await sleep(400);ck('relative nested',b.path.fsPath.toLowerCase()===path.join(fx,'src','lib').toLowerCase(),b.path.fsPath);
  b.current.value='~/';await sleep(900);ck('home',b.path.fsPath.toLowerCase()===require('os').homedir().toLowerCase(),b.path.fsPath);

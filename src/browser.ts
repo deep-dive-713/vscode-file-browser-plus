@@ -192,7 +192,12 @@ export class FileBrowser {
     });
     this.current.onDidAccept(this.onDidAccept.bind(this));
     this.current.onDidChangeValue(this.onDidChangeValue.bind(this));
-    this.current.onDidChangeActive(() => this.previewActive());
+    this.current.onDidChangeActive(([active]) => {
+      if (this.lastRefresh && active === this.lastRefresh.active) {
+        this.lastRefresh.earlier = [];
+      }
+      this.previewActive();
+    });
     this.current.onDidTriggerButton(this.onDidTriggerButton.bind(this));
     this.current.onDidTriggerItemButton(this.onDidTriggerItemButton.bind(this));
     this.update().then(() => {
@@ -1210,27 +1215,40 @@ export class FileBrowser {
 
   /**
    * The selected item. VS Code reports the first one for a moment after it gets new items, so
-   * then it is the one selected by `refreshList()`.
+   * then it is the one selected by `refreshList()`. When that runs again before VS Code answers,
+   * the items selected the times before are also reported late.
    */
   private selectedItem(): FileItem | undefined {
     const active: FileItem | undefined = this.current.activeItems[0];
     const last = this.lastRefresh;
     return last &&
       Date.now() - last.time < 500 &&
-      active === this.current.items[0]
+      (active === this.current.items[0] || last.earlier.includes(active))
       ? last.active
       : active;
   }
 
-  /** When `refreshList()` ran last, and what was selected then. */
-  private lastRefresh?: { active?: FileItem; time: number };
+  /**
+   * When `refreshList()` ran last, what was selected then, and what was selected the times before
+   * without an answer of VS Code yet.
+   */
+  private lastRefresh?: {
+    active?: FileItem;
+    earlier: (FileItem | undefined)[];
+    time: number;
+  };
 
   /** Show changed descriptions, keeping the typed text, the selected item and the scrolling. */
   private refreshList(active = this.selectedItem()) {
     if (!this.listed || this.updating) {
       return;
     }
-    this.lastRefresh = { active, time: Date.now() };
+    const last = this.lastRefresh;
+    const earlier =
+      last && Date.now() - last.time < 500
+        ? [...last.earlier, last.active].filter((item) => item !== active)
+        : [];
+    this.lastRefresh = { active, earlier, time: Date.now() };
     const shown = this.itemsFor(this.current.value);
     this.current.keepScrollPosition = true;
     this.current.items = shown;

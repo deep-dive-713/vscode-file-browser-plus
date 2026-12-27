@@ -7,7 +7,7 @@ DEV=$WORK/dev
 rm -rf "$DEV/out"
 mkdir -p "$DEV/node_modules/@bodil"
 cp "$ROOT/package.json" "$DEV/"
-(cd "$ROOT" && npx tsc -p . --outDir "$DEV/out")
+(cd "$ROOT" && tsc -p . --outDir "$DEV/out")
 [ -d "$DEV/node_modules/ignore" ] || {
   cp -rL "$ROOT/node_modules/ignore" "$DEV/node_modules/"
   cp -rL "$ROOT/node_modules/@bodil/opt" "$DEV/node_modules/@bodil/"
@@ -34,6 +34,6 @@ printf 'hi\n' > "$FX/README.md"
 printf 'x\n' > "$FX/src/in.txt"
 for f in test_a test_bb test_ccc; do printf 't\n' > "$FX/$f.txt"; done
 # For folder-size.js, which runs without VS Code.
-(cd "$ROOT" && npx esbuild src/stat.ts --bundle --platform=node --external:vscode \
+(cd "$ROOT" && esbuild src/stat.ts --bundle --platform=node --external:vscode \
   --outfile="$DEV/stat.js" --log-level=error)
 echo "built $DEV"

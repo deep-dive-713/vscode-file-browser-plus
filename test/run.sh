@@ -4,13 +4,6 @@
 # FBP_NO_BUILD=1: use the last build, for running two of these at the same time.
 . "$(dirname "$0")/common.sh"
 ALL="2 4 12 20A 20B 21 23 25 26 27 28 29 30 31 32 33 34 35"
-if [ -z "${FBP_CODE:-}" ]; then
-  case "$(uname -s)" in
-    MINGW* | MSYS* | CYGWIN*) FBP_CODE="$LOCALAPPDATA/Programs/Microsoft VS Code/Code.exe" ;;
-    Darwin) FBP_CODE="/Applications/Visual Studio Code.app/Contents/MacOS/Electron" ;;
-    *) FBP_CODE=$(command -v code) ;;
-  esac
-fi
 [ -n "${FBP_NO_BUILD:-}" ] || bash "$ROOT/test/build.sh" >/dev/null || exit 1
 failed=0
 for suite in ${@:-$ALL}; do
@@ -24,14 +17,15 @@ for suite in ${@:-$ALL}; do
   out=$RUNS/out$suite.txt
   ud=$RUNS/ud$suite
   rm -rf "$ud" "$out" "$out".*
+  # Without the Git extension, as it asks about the repository around the listed files.
   locale=--locale=ja
   [ "$suite" = 2 ] || [ "$suite" = 4 ] && locale=
-  env -u ELECTRON_RUN_AS_NODE FBP_PART=$part FBP_KEEP=1 FBP_PORT=$port \
+  timeout $((200 * ${FBP_SLOW:-1})) env -u ELECTRON_RUN_AS_NODE FBP_PART=$part FBP_KEEP=1 FBP_PORT=$port \
     FBP_FX="$(native "$WORK/fx")" FBP_OUT="$(native "$out")" \
     FBP_BIG="${FBP_BIG:-$(native "$ROOT/node_modules")}" \
-    timeout 200 "$FBP_CODE" --user-data-dir="$(native "$ud")" \
+    "$FBP_CODE" --user-data-dir="$(native "$ud")" \
     --extensions-dir="$(native "$RUNS/ex")" --skip-welcome --skip-release-notes \
-    --disable-workspace-trust --disable-gpu --remote-debugging-port=$port $locale \
+    --disable-workspace-trust --disable-gpu --disable-extension=vscode.git --remote-debugging-port=$port $locale \
     --extensionDevelopmentPath="$(native "$WORK/dev")" \
     --extensionTestsPath="$(native "$ROOT/test/suites/$file")" "$(native "$WORK/fx")" \
     > "$RUNS/log$suite.txt" 2>&1
@@ -40,6 +34,8 @@ for suite in ${@:-$ALL}; do
     continue
   fi
   echo "run$suite: $(grep -c '^ok' "$out" 2>/dev/null) ok"
+  # How close the timed checks are to their limits.
+  grep -E '^ok .*\([0-9]+ ms\)' "$out" 2>/dev/null
   if grep -E '^(NG|EXC)' "$out" 2>/dev/null | cut -c1-600 | grep .; then
     failed=1
   elif ! grep -q '^ok' "$out" 2>/dev/null; then

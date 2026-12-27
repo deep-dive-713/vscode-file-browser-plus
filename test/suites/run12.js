@@ -1,5 +1,6 @@
 const vscode=require('vscode'),fs=require('fs'),path=require('path'),os=require('os');
-exports.run=async()=>{const log=[];const sleep=ms=>new Promise(r=>setTimeout(r,ms));const base=fs.mkdtempSync(path.join(os.tmpdir(),'fbp12-'));
+const mac=process.platform==='darwin';
+exports.run=async()=>{const log=[];const pause=ms=>new Promise(r=>setTimeout(r,ms*(process.env.FBP_SLOW||1)));/* until the window has caught up too */const sleep=async ms=>{await pause(ms);await vscode.commands.executeCommand('setContext','fbpTest',1)};const base=fs.mkdtempSync(path.join(os.tmpdir(),'fbp12-'));
 try{fs.mkdirSync(path.join(base,'src'));fs.writeFileSync(path.join(base,'a.txt'),'x');fs.writeFileSync(path.join(base,'src/b.txt'),'x');
 const list=await(await fetch(`http://127.0.0.1:${process.env.FBP_PORT}/json`)).json();const ws=new WebSocket(list.find(t=>t.type==='page'&&/workbench/.test(t.url)).webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);let id=0;const w=new Map();ws.onmessage=e=>{const m=JSON.parse(e.data);w.get(m.id)?.(m.result)};const send=(method,params)=>new Promise(r=>{w.set(++id,r);ws.send(JSON.stringify({id,method,params}))});
 const snap=async n=>{await sleep(700);const r=(await send('Runtime.evaluate',{expression:`(()=>{const q=document.querySelector('.quick-input-widget');const all=[...q.querySelectorAll('*')].filter(e=>e.children.length===0&&/Ctrl\\+F|Enter: run|Go to a folder/.test(e.textContent)&&e.offsetParent);return JSON.stringify({hints:all.map(e=>[e.className,e.textContent,e.scrollWidth,e.clientWidth,e.clientHeight]),ph:q.querySelector('input').placeholder,w:q.clientWidth,tips:[...q.querySelectorAll('.quick-input-titlebar .action-label')].map(e=>e.getAttribute('aria-label'))})})()`})).result.value;log.push(n+' '+r);
@@ -12,9 +13,11 @@ const T0=Date.now(),ev=x=>log.push('  ev '+(Date.now()-T0)+' '+x);vscode.window.
 await vscode.commands.executeCommand('file-browser-plus.open');const b=m.active.value;b.current.ignoreFocusOut=true;await b.stepIntoFolder(b.path.constructor.fromFilePath(base));
 
 const C=()=>vscode.workspace.getConfiguration('file-browser-plus').inspect('places').globalValue;const ck=(n,c,x)=>log.push((c?'ok ':'NG ')+n+(c?'':' '+JSON.stringify(x)));
-const key=async(k,code)=>{for(const type of ['rawKeyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key:k,code:'Key'+k.toUpperCase(),windowsVirtualKeyCode:code,modifiers:2});await sleep(900)};
+const key=async(k,code)=>{for(const type of ['rawKeyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key:k,code:'Key'+k.toUpperCase(),windowsVirtualKeyCode:code,modifiers:mac&&k==='o'?4:2});await sleep(900)};
 const dom=async e=>(await send('Runtime.evaluate',{expression:e})).result.value;
 const rows=()=>dom(`JSON.stringify([...document.querySelectorAll('.quick-input-list .monaco-list-row')].map(r=>[r.querySelector('.label-name').textContent.trim(),r.querySelectorAll('.quick-input-list-entry-action-bar .action-label').length]))`);
+// All the rows, also when the window is too low for them: scrolled to the end and back.
+const allRows=async()=>{const seen=new Map();const see=async()=>{for(const [i,...x] of JSON.parse(await dom(`JSON.stringify([...document.querySelectorAll('.quick-input-list .monaco-list-row')].map(r=>[+r.dataset.index,r.querySelector('.label-name').textContent.trim(),r.querySelectorAll('.quick-input-list-entry-action-bar .action-label').length]))`)))seen.set(i,x)};const [x,y]=JSON.parse(await dom(`(()=>{const q=document.querySelector('.quick-input-list').getBoundingClientRect();return JSON.stringify([q.left+q.width/2,q.top+q.height/2])})()`));const wheel=async deltaY=>{await send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY});await sleep(400)};await see();let turns=0;for(let n=0;n<seen.size;turns++){n=seen.size;await wheel(2000);await see()}for(;turns>0;turns--)await wheel(-2000);return [...seen].sort((a,b)=>a[0]-b[0]).map(e=>e[1])};
 await vscode.workspace.getConfiguration('file-browser-plus').update('places',{src:path.join(base,'src'),file:path.join(base,'a.txt')},vscode.ConfigurationTarget.Global);
 await snap('normal');b.current.activeItems=[b.items.find(i=>i.name==='a.txt')];await sleep(300);const sel0='a.txt';await key('b',66);await snap('bookmarks');let r=JSON.parse(await rows());ck('Ctrl+B lists bookmarks',r.some(x=>x[0]==='src'&&x[1]===1)&&r.some(x=>x[0]==='file'),r);ck('default one has no trash',r.filter(x=>x[0]==='@').every(x=>x[1]===0),r);
 const infos=[];const V=m._vscode,realInfo=V.window.showInformationMessage;let answer;V.window.showInformationMessage=async(...a)=>{infos.push(a);await sleep(900);return answer};
@@ -25,7 +28,7 @@ await vscode.commands.executeCommand('workbench.action.closeQuickOpen');await sl
 
 const press=async(k,c)=>{for(const type of ['rawKeyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key:k,code:k,windowsVirtualKeyCode:c});await sleep(800)};
 b.current.value='a';await sleep(400);b.current.activeItems=[b.items.find(i=>i.name==='a.txt')];await sleep(200);
-await key('h',72);await snap('keys');r=JSON.parse(await rows());ck('16 keys, one per row',r.map(x=>x[0]).join()==='Ctrl + F,Ctrl + G,Ctrl + A,Ctrl + M,Ctrl + S,Ctrl + Enter,Ctrl + P,Ctrl + I,Ctrl + D,Ctrl + U,Ctrl + B,←,→,Alt + ←,Alt + →,Tab',r);
+await key('h',72);await snap('keys');r=await allRows();ck('16 keys, one per row',r.map(x=>x[0]).join()===`Ctrl + F,Ctrl + G,Ctrl + A,Ctrl + M,Ctrl + S,${mac?'Cmd':'Ctrl'} + Enter,Ctrl + P,Ctrl + I,Ctrl + D,Ctrl + U,Ctrl + B,←,→,${mac?'Ctrl + -,Ctrl + Shift + -':'Alt + ←,Alt + →'},Tab`,r);
 const cols=JSON.parse(await dom(`JSON.stringify([...document.querySelectorAll('.quick-input-list .monaco-list-row .label-description')].map(d=>{const t=document.createTreeWalker(d,4).nextNode();const g=document.createRange();const i=t.data.search(/\\S/);g.setStart(t,i);g.setEnd(t,i+1);return g.getBoundingClientRect().left}))`));ck('keys aligned',Math.max(...cols)-Math.min(...cols)<2,cols);log.push('cols '+cols);
 await key('h',72);ck('Ctrl+H again returns, text and selection kept',m.active.value===b&&!b.disposed&&b.current.value==='a'&&b.current.activeItems[0]?.name==='a.txt',[b.disposed,b.current.value,b.current.activeItems[0]?.name]);
 await key('h',72);await press('Escape',27);ck('Esc returns',!b.disposed&&m.active.value===b&&b.current.value==='a');
@@ -35,7 +38,7 @@ await key('h',72);for(let i=0;i<11;i++)await press('ArrowDown',40);await press('
 
 const click=async(sel)=>{const p=JSON.parse(await dom(`(()=>{const b=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return JSON.stringify([b.left+b.width/2,b.top+b.height/2])})()`));await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:p[0],y:p[1]});await sleep(150);for(const type of ['mousePressed','mouseReleased'])await send('Input.dispatchMouseEvent',{type,x:p[0],y:p[1],button:'left',clickCount:1});await sleep(900)};
 const K='.quick-input-titlebar .codicon-keyboard',B='.quick-input-titlebar .codicon-quick-input-back';
-await snap('button');await click(K);r=JSON.parse(await rows());ck('button opens keys',r.length===16&&r[0][0]==='Ctrl + F',r);await snap('keys2');
+await snap('button');await click(K);r=await allRows();ck('button opens keys',r.length===16&&r[0][0]==='Ctrl + F',r);await snap('keys2');
 await click(B);ck('back button returns',m.active.value===b&&!b.disposed&&JSON.parse(await rows()).some(x=>x[0]==='a.txt'),b.disposed);
 await click(K);await click('.quick-input-list .monaco-list-row');ck('click on a row runs it',b.searching);await b.toggleSearch();await sleep(500);
 await click('.quick-input-titlebar .codicon-bookmark');await click(B);ck('back from bookmarks',!b.disposed&&JSON.parse(await rows()).some(x=>x[0]==='a.txt'));
