@@ -2,13 +2,13 @@
 
 English | [日本語](README.ja.md)
 
-An integrated, keyboard driven file selector for VS Code, with details and file operations like
-those of Emacs's dired: permissions, owners, sizes, `chmod`, marking several files, and more.
+An integrated, keyboard driven file selector for VS Code. Like Emacs's dired, it shows permissions,
+owners and sizes, and lets you run `chmod` or work on several marked files at once.
 
 This is a fork of [File Browser](https://github.com/bodil/vscode-file-browser)
 (`bodil.file-browser`) by Bodil Stokke, which was inspired by Emacs's
-[Helm](https://emacs-helm.github.io/helm/) file selector. What differs from the original is listed
-in the [change log](CHANGELOG.md).
+[Helm](https://emacs-helm.github.io/helm/) file selector. The [change log](CHANGELOG.md) lists what
+differs from the original.
 
 ![Listing a folder, adding up its size, marking two files, and searching subfolders](images/file-browser.gif)
 
@@ -48,8 +48,7 @@ columns line up. Run "File Browser Plus: Line Up Columns Again" after you change
 - **Bookmarks.** Bookmark a file or folder from its actions. Open it with `Ctrl + B`, or by typing
   its name and a `/`. `@/` is your workspace folder from the start. `Ctrl + B` also lists recent
   folders, recent files, and the folders of a multi-root workspace.
-- **Any kind of file.** Images, notebooks and other files that are not text open in their own
-  editors.
+- **Open files that are not text.** Images, notebooks and the like open in their own editors.
 
 ### Search
 
@@ -186,7 +185,7 @@ These are from the original File Browser.
 - The texts are in English or Japanese, following the display language of VS Code. With any other
   language, they are in English.
 - Details, sorting by date or size, permissions and folder sizes work only for files on a disk. That
-  includes the other computer with Remote - SSH, and WSL, where the extension runs on that side.
+  includes files on a Remote - SSH host or in WSL, where the extension runs on that side.
 - To copy settings and keys from the original File Browser, change `file-browser.` to
   `file-browser-plus.` and `inFileBrowser` to `inFileBrowserPlus`. Both extensions can be installed
   at the same time.
