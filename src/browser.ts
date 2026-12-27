@@ -198,6 +198,7 @@ export class FileBrowser {
     this.current.onDidChangeActive(([active]) => {
       if (this.lastRefresh && active === this.lastRefresh.active) {
         this.lastRefresh.earlier = [];
+        this.lastRefresh.answered = true;
       }
       this.previewActive();
     });
@@ -1255,11 +1256,22 @@ export class FileBrowser {
   private selectedItem(): FileItem | undefined {
     const active: FileItem | undefined = this.current.activeItems[0];
     const last = this.lastRefresh;
-    return last &&
-      Date.now() - last.time < 500 &&
-      (active === this.current.items[0] || last.earlier.includes(active))
-      ? last.active
-      : active;
+    if (!last) {
+      return active;
+    }
+    const isFirst = active === this.current.items[0];
+    const late =
+      (isFirst && Date.now() - last.time < 500) ||
+      (this.isUnanswered(last) && (isFirst || last.earlier.includes(active)));
+    return late ? last.active : active;
+  }
+
+  /**
+   * Whether VS Code has yet to report the item selected by `refreshList()`. A slow computer or
+   * connection takes its time. After some seconds, there will be no answer.
+   */
+  private isUnanswered(last: { answered: boolean; time: number }) {
+    return !last.answered && Date.now() - last.time < 5000;
   }
 
   /**
@@ -1269,6 +1281,7 @@ export class FileBrowser {
   private lastRefresh?: {
     active?: FileItem;
     earlier: (FileItem | undefined)[];
+    answered: boolean;
     time: number;
   };
 
@@ -1279,10 +1292,10 @@ export class FileBrowser {
     }
     const last = this.lastRefresh;
     const earlier =
-      last && Date.now() - last.time < 500
+      last && this.isUnanswered(last)
         ? [...last.earlier, last.active].filter((item) => item !== active)
         : [];
-    this.lastRefresh = { active, earlier, time: Date.now() };
+    this.lastRefresh = { active, earlier, answered: false, time: Date.now() };
     const shown = this.itemsFor(this.current.value);
     this.current.keepScrollPosition = true;
     this.current.items = shown;
