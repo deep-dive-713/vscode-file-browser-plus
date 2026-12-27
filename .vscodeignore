@@ -4,6 +4,7 @@ out/**
 !out/extension.js
 node_modules/**
 src/**
+.claude/**
 .github/**
 pnpm-lock.yaml
 eslint.config.mjs
