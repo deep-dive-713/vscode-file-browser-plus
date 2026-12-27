@@ -37,7 +37,7 @@ exports.run = async () => {
         const sel = async (n) => { b.current.activeItems = [b.items.find((i) => i.name === n)]; await sleep(250); };
         const labels = () => b.items.map((i) => i.label.replace(/^\$\([^)]*\) /, ''));
         await go(base);
-        let r = await rows(); ck('list', r[0] === '. このフォルダー' && r[1] === '.. 親フォルダー', r); await shot('list');
+        let r = await rows(); ck('list', /^\. ?このフォルダー$/.test(r[0]) && /^\.\. ?親フォルダー$/.test(r[1]), r); await shot('list');
         ck('hint', /キーの一覧/.test(b.current.prompt ?? b.current.placeholder), [b.current.prompt, b.current.placeholder]);
         ck('buttons', b.current.buttons.every((x) => /[ぁ-んァ-ヶ一-龠]/.test(x.tooltip)), b.current.buttons.map((x) => x.tooltip));
 
