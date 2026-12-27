@@ -25,6 +25,7 @@ wsl -e bash test/wsl.sh 4 12 # in Linux under WSL, after test/build.sh
   source. It is a part of `npm run check`.
 - GitHub runs all of this on Windows, Linux and macOS (`.github/workflows/test.yml`). A new suite goes
   into `run.sh` and into the `suites` there. The results and screenshots are kept with each run.
+  `retry.yml` starts jobs again that GitHub gave up on before they started, up to three times.
 - `sleep()` in the suites also waits until the window has handled what it was sent, so that a late report
   of the selected item doesn't undo what the suite selects next. `pause()` only waits.
 
