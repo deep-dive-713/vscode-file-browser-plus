@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import * as OS from "os";
 import * as OSPath from "path";
-import { Uri } from "vscode";
+import { l10n, Uri } from "vscode";
 import { config, ConfigItem } from "./config";
 import { keyHint, showKeys } from "./hint";
 import { iconOf } from "./icons";
@@ -39,12 +39,12 @@ function expand(value: string): Path | undefined {
 
 const removeButton: vscode.QuickInputButton = {
   iconPath: new vscode.ThemeIcon("trash"),
-  tooltip: "Remove this bookmark (keeps the file or folder)",
+  tooltip: l10n.t("Remove this bookmark (keeps the file or folder)"),
 };
 
 const forgetButton: vscode.QuickInputButton = {
   iconPath: new vscode.ThemeIcon("trash"),
-  tooltip: "Remove from this list (keeps the file or folder)",
+  tooltip: l10n.t("Remove from this list (keeps the file or folder)"),
 };
 
 interface PlaceItem extends vscode.QuickPickItem {
@@ -124,7 +124,7 @@ export function choosePlace(
     skip.push(...rootItems.map(({ path }) => path.fsPath));
     const { folders, files } = recent(editor ? [...skip, editor] : skip);
     const heading = {
-      label: "Workspace folders",
+      label: l10n.t("Workspace folders"),
       kind: vscode.QuickPickItemKind.Separator,
     };
     picker.items = [
@@ -137,22 +137,26 @@ export function choosePlace(
         buttons: name in own ? [removeButton] : [],
       })),
       ...(rootItems.length > 0 ? [heading, ...rootItems] : []),
-      ...recentItems("Recent folders", folders, vscode.FileType.Directory),
+      ...recentItems(
+        l10n.t("Recent folders"),
+        folders,
+        vscode.FileType.Directory,
+      ),
       ...(foldersOnly
         ? []
-        : recentItems("Recent files", files, vscode.FileType.File)),
+        : recentItems(l10n.t("Recent files"), files, vscode.FileType.File)),
     ];
   };
   refresh();
-  const text = "Choose a bookmark or a recent item";
+  const text = l10n.t("Choose a bookmark or a recent item");
   const keys = keyHint(
-    "Enter: open",
-    "Delete: remove from this list",
-    "To add a bookmark: Ctrl + A on a file or folder",
+    l10n.t("Enter: open"),
+    l10n.t("Delete: remove from this list"),
+    l10n.t("To add a bookmark: Ctrl + A on a file or folder"),
   );
   picker.placeholder = showKeys(picker, keys) ? text : keys;
   picker.matchOnDescription = true;
-  picker.title = "Bookmarks and Recent";
+  picker.title = l10n.t("Bookmarks and Recent");
   picker.buttons = [vscode.QuickInputButtons.Back];
   picker.onDidTriggerButton(() => picker.hide());
   return new Promise((resolve) => {
@@ -176,7 +180,10 @@ export function choosePlace(
       }
       if (!(name in ownPlaces())) {
         vscode.window.showInformationMessage(
-          `"${name}" is not in your own settings, so it can't be removed here`,
+          l10n.t(
+            '"{0}" is not in your own settings, so it can\'t be removed here',
+            name,
+          ),
         );
         return;
       }
@@ -184,7 +191,9 @@ export function choosePlace(
         await removePlace(name, refresh);
         refreshHere();
       } catch (error) {
-        vscode.window.showErrorMessage(`Failed to remove "${name}": ${error}`);
+        vscode.window.showErrorMessage(
+          l10n.t('Failed to remove "{0}": {1}', name, String(error)),
+        );
       }
     };
     picker.onDidTriggerItemButton(({ item }) => remove(item));
@@ -240,10 +249,11 @@ async function removePlace(name: string, onUndo: () => void) {
     return;
   }
   await savePlaces(others);
+  const undo = l10n.t("Undo");
   vscode.window
-    .showInformationMessage(`Removed the bookmark "${name}"`, "Undo")
+    .showInformationMessage(l10n.t('Removed the bookmark "{0}"', name), undo)
     .then(async (choice) => {
-      if (choice === "Undo") {
+      if (choice === undo) {
         await savePlaces({ ...ownPlaces(), [name]: removed });
         onUndo();
       }
@@ -254,16 +264,19 @@ async function removePlace(name: string, onUndo: () => void) {
 export async function addPlace(target: Path) {
   const known = places();
   const name = await vscode.window.showInputBox({
-    prompt: `Bookmark name for ${target.fsPath}. Open it with Ctrl + B, or by typing the name and a /.`,
+    prompt: l10n.t(
+      "Bookmark name for {0}. Open it with Ctrl + B, or by typing the name and a /.",
+      target.fsPath,
+    ),
     validateInput: (value) => {
       const text = value.trim();
       if (["", "~", ".", ".."].includes(text) || /[\\/]/.test(text)) {
-        return "Enter a name without / that is not ~, . or ..";
+        return l10n.t("Enter a name without / that is not ~, . or ..");
       }
       const replaced = known.get(text);
       return (
         replaced && {
-          message: `Replaces ${replaced.fsPath}`,
+          message: l10n.t("Replaces {0}", replaced.fsPath),
           severity: vscode.InputBoxValidationSeverity.Warning,
         }
       );

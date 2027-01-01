@@ -1,4 +1,5 @@
 const vscode=require('vscode'),fs=require('fs'),path=require('path'),os=require('os');
+/* the size of a folder in the list, with what is shown after the other details */const sizeOf=i=>i?.folderSize?`${i.folderSize.size} ${i.folderSize.note}`.trim():'';
 exports.run=async()=>{const log=[];const pause=ms=>new Promise(r=>setTimeout(r,ms*(process.env.FBP_SLOW||1)));/* until the window has caught up too */const sleep=async ms=>{await pause(ms);await vscode.commands.executeCommand('setContext','fbpTest',1)};const base=vscode.Uri.file(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'fbp34-')))).fsPath;const f=(...a)=>path.join(base,...a);
 const ck=(n,c,x)=>log.push((c?'ok ':'NG ')+n+(c?'':' '+JSON.stringify(x)));const until=async(g,ms=6000)=>{const t=Date.now();while(Date.now()-t<ms){if(await g())return true;await sleep(40)}return false};
 try{
@@ -14,7 +15,7 @@ const open=async()=>{m.active.value?.dispose();await sleep(200);await vscode.com
 const item=(b,n)=>b.items.find(i=>i.name===n),sel=async(b,n)=>{b.current.activeItems=[item(b,n)];await sleep(250)},marks=b=>[...b.marked].join(),act=b=>b.current.activeItems[0]?.name,settle=async b=>{await until(()=>!b.updating);await sleep(500)};
 
 const b=await open();const cmd=n=>vscode.commands.executeCommand('file-browser-plus.'+n);const during=async(sel0,g)=>{await sel(b,sel0);const p=b.listAgain(b.path);const was=b.updating;await g();await p;await settle(b);return was};
-let was=await during('d1',()=>cmd('calculateFolderSize'));await sleep(500);ck('Ctrl+U during a relisting',was&&/1000B/.test(item(b,'d1').extraDescription??''),[was,item(b,'d1').extraDescription]);
+let was=await during('d1',()=>cmd('calculateFolderSize'));await sleep(500);ck('Ctrl+U during a relisting',was&&/1000B/.test(sizeOf(item(b,'d1'))),[was,sizeOf(item(b,'d1'))]);
 await during('a.txt',()=>cmd('toggleMark'));ck('Ctrl+M',marks(b)==='a.txt'&&act(b)==='b.txt',[marks(b),act(b)]);await sel(b,'a.txt');await mark();
 await during('a.txt',()=>cmd('searchSubfolders'));ck('Ctrl+F',b.search==='names',b.search);if(b.search){await b.toggleSearch();await settle(b)}
 await during('a.txt',()=>cmd('searchContents'));ck('Ctrl+G',b.search==='contents',b.search);if(b.search){await b.toggleContents();await settle(b)}

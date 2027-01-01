@@ -73,7 +73,7 @@ export const MEASURED: number[] = [
 export interface FontWidths {
   /** The widths of the `MEASURED` characters. */
   chars: number[];
-  /** How much closer together or further apart two ASCII characters are, if they are. */
+  /** How much closer together or further apart two characters are, if they are. */
   pairs: { [pair: string]: number };
 }
 
@@ -119,7 +119,10 @@ export function setCharWidths(widths: CharWidths) {
       }
     });
     for (const [pair, width] of Object.entries(font.pairs)) {
-      pairs[pair.charCodeAt(0) * ASCII_END + pair.charCodeAt(1)] = width;
+      const [first, second] = [pair.charCodeAt(0), pair.charCodeAt(1)];
+      if (first < ASCII_END && second < ASCII_END) {
+        pairs[first * ASCII_END + second] = width;
+      }
     }
     return { chars, pairs };
   };

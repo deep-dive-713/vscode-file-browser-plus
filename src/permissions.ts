@@ -1,8 +1,10 @@
 import * as FS from "fs";
 import * as OSPath from "path";
 import * as vscode from "vscode";
-import { FileType, InputBoxValidationSeverity } from "vscode";
+import { FileType, InputBoxValidationSeverity, l10n } from "vscode";
+import { countFiles, countFolders, countItems } from "./counts";
 import { fileRecordCompare } from "./fileitem";
+import { choose } from "./keywords";
 import {
   chmodAll,
   countTree,
@@ -46,7 +48,7 @@ export async function changePermissions(path: string) {
     }
   } catch (error) {
     vscode.window.showErrorMessage(
-      `Can't change permissions: ${errorMessage(error)}`,
+      l10n.t("Can't change permissions: {0}", errorMessage(error)),
     );
   }
 }
@@ -55,7 +57,9 @@ export async function changePermissions(path: string) {
 export async function modeHint(path: string): Promise<string> {
   // Follow a symbolic link, because changing its permissions changes the target.
   const st = await FS.promises.stat(path).catch(() => undefined);
-  return st ? ` (now ${modeString(st.mode)} ${octalString(st.mode)})` : "";
+  return st
+    ? ` ${l10n.t("(now {0} {1})", modeString(st.mode), octalString(st.mode))}`
+    : "";
 }
 
 /** Ask which items of a folder to change. Returns undefined when cancelled. */
@@ -63,19 +67,26 @@ async function choosePermissionTargets(
   folder: string,
 ): Promise<PermissionTargets | undefined> {
   const name = OSPath.basename(folder);
-  const only = `$(folder) Only the folder "${name}"`;
-  const recursive = `$(list-tree) "${name}" and everything under it (chmod -R)`;
-  const pick = `$(checklist) Choose items inside "${name}"…`;
-  const scope = await vscode.window.showQuickPick([only, recursive, pick], {
-    placeHolder: `Change the permissions of which items?`,
-  });
+  const only = `$(folder) ${l10n.t('Only the folder "{0}"', name)}`;
+  const recursive = `$(list-tree) ${l10n.t('"{0}" and everything under it (chmod -R)', name)}`;
+  const pick = `$(checklist) ${l10n.t('Choose items inside "{0}"…', name)}`;
+  const scope = await choose(
+    [
+      [only, "only"],
+      [recursive, "everything"],
+      [pick, "choose"],
+    ],
+    { placeHolder: l10n.t("Change the permissions of which items?") },
+  );
   if (scope === only || scope === recursive) {
     return {
       paths: [folder],
       recursive: scope === recursive,
       hasFolder: true,
       description:
-        scope === recursive ? `${name} and everything under it` : name,
+        scope === recursive
+          ? l10n.t("{0} and everything under it", name)
+          : name,
     };
   }
   if (scope !== pick) {
@@ -109,7 +120,10 @@ async function choosePermissionTargets(
   });
   const chosen = await vscode.window.showQuickPick(items, {
     canPickMany: true,
-    placeHolder: `Check the items in ${name} to change (Space to check, Enter to accept)`,
+    placeHolder: l10n.t(
+      "Check the items in {0} to change (Space to check, Enter to accept)",
+      name,
+    ),
   });
   return (
     chosen && {
@@ -119,7 +133,7 @@ async function choosePermissionTargets(
       description:
         chosen.length === 1
           ? chosen[0].name
-          : `${chosen.length} items in ${name}`,
+          : l10n.t("{0} items in {1}", chosen.length, name),
     }
   );
 }
@@ -133,13 +147,18 @@ async function askAndChmod({
 }: PermissionTargets) {
   const st = await FS.promises.stat(paths[0]);
   const single = paths.length === 1 && !recursive;
-  const now = single
-    ? ` now ${modeString(st.mode)} (${octalString(st.mode)}).`
-    : "";
   const input = await vscode.window.showInputBox({
-    prompt:
-      `Permissions of ${description}:${now} Enter octal (644) or symbolic (u+x,go-w).` +
-      (single ? "" : " Use X (a+X) to set x only on folders and executables."),
+    prompt: single
+      ? l10n.t(
+          "Permissions of {0}: now {1} ({2}). Enter octal (644) or symbolic (u+x,go-w).",
+          description,
+          modeString(st.mode),
+          octalString(st.mode),
+        )
+      : l10n.t(
+          "Permissions of {0}: Enter octal (644) or symbolic (u+x,go-w). Use X (a+X) to set x only on folders and executables.",
+          description,
+        ),
     value: single ? octalString(st.mode) : "",
     validateInput: (value) => {
       const parsed = parseChmod(value, st.mode, st.isDirectory());
@@ -154,9 +173,9 @@ async function askAndChmod({
         !(folderMode & 0o100)
       ) {
         return {
-          message:
-            "This removes x from folders, so they can no longer be opened." +
-            " Use u=rwX,go=rX to set x only on folders and executables.",
+          message: l10n.t(
+            "This removes x from folders, so they can no longer be opened. Use u=rwX,go=rX to set x only on folders and executables.",
+          ),
           severity: InputBoxValidationSeverity.Warning,
         };
       }
@@ -172,7 +191,7 @@ async function askAndChmod({
   const { changed, failed, unreadable } = await vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Window,
-      title: `Changing permissions…`,
+      title: l10n.t("Changing permissions…"),
     },
     () => chmodAll(paths, input, recursive),
   );
@@ -180,21 +199,32 @@ async function askAndChmod({
     const problems: string[] = [];
     if (failed.length > 0) {
       problems.push(
-        `${failed.length} could not be changed (first: ${failed[0]})`,
+        l10n.t(
+          "{0} could not be changed (first: {1})",
+          failed.length,
+          failed[0],
+        ),
       );
     }
     if (unreadable.length > 0) {
       problems.push(
-        `the contents of ${unreadable.length} folders could not be read` +
-          ` (first: ${unreadable[0]})`,
+        l10n.t(
+          "the contents of {0} folders could not be read (first: {1})",
+          unreadable.length,
+          unreadable[0],
+        ),
       );
     }
     vscode.window.showErrorMessage(
-      `Changed permissions of ${changed} items, but ${problems.join(", and ")}`,
+      l10n.t(
+        "Changed permissions of {0} items, but {1}",
+        changed,
+        problems.join(l10n.t(", and ")),
+      ),
     );
   } else if (!single) {
     vscode.window.showInformationMessage(
-      `Changed permissions of ${changed} items`,
+      l10n.t("Changed permissions of {0} items", changed),
     );
   }
 }
@@ -202,18 +232,27 @@ async function askAndChmod({
 /** Tell how many items a `chmod -R` would change, and ask whether to do it. */
 async function confirmChmod(folder: string, mode: string): Promise<boolean> {
   const { folders, files, complete } = await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Window, title: "Counting files…" },
+    {
+      location: vscode.ProgressLocation.Window,
+      title: l10n.t("Counting files…"),
+    },
     () => countTree(folder, 5000),
   );
-  const text = (count: number, what: string) =>
-    `${count.toLocaleString("en-US")} ${what}${count === 1 ? "" : "s"}`;
-  const total = `${complete ? "" : "at least "}${text(folders + files, "item")}`;
-  const change = `$(key) Change the permissions of ${total}`;
-  const choice = await vscode.window.showQuickPick(
-    ["$(close) Cancel", change],
+  const items = countItems(folders + files);
+  const total = complete ? items : l10n.t("at least {0}", items);
+  const change = `$(key) ${l10n.t("Change the permissions of {0}", total)}`;
+  const choice = await choose(
+    [
+      [`$(close) ${l10n.t("Cancel")}`, "cancel"],
+      [change, "change"],
+    ],
     {
       title: `chmod -R ${mode} "${OSPath.basename(folder)}"`,
-      placeHolder: `${text(folders, "folder")} and ${text(files, "file")}. This can't be undone.`,
+      placeHolder: l10n.t(
+        "{0} and {1}. This can't be undone.",
+        countFolders(folders),
+        countFiles(files),
+      ),
     },
   );
   return choice === change;

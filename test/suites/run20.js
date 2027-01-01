@@ -84,7 +84,7 @@ const d=await fresh('keep','plaintext');await vscode.commands.executeCommand('fi
 b=await open();await key('h',72);await shot('keys');await key('Escape',27,0);
 // chmod -R
 const st=Object.keys(require.cache).find(k=>/out.stat\.js$/.test(k)&&/file-browser-plus/.test(k));const c=await require.cache[st].exports.countTree(p('sub'),5000);ck('count',c.folders===1&&c.files===1&&c.complete,c);
-asked=[];answers=[/Cancel/];ck('chmod -R asks, cancel',await m._perm.confirmChmod(p('sub'),'u+x')===false&&/2 items/.test(asked[0].items[1])&&/1 folder and 1 file\./.test(asked[0].o.placeHolder),asked);
+asked=[];answers=[/Cancel/];ck('chmod -R asks, cancel',await m._perm.confirmChmod(p('sub'),'u+x')===false&&/2 items/.test(asked[0].items[1].label)&&/1 folder and 1 file\./.test(asked[0].o.placeHolder),asked);
 if(!win){const mode=f=>(fs.statSync(p(f)).mode&0o777).toString(8);const before=mode('sub/in.txt');answers=['u+x',/Cancel/];await m._perm.askAndChmod({paths:[p('sub')],recursive:true,hasFolder:true,description:'sub'});ck('cancel changes nothing',mode('sub/in.txt')===before);answers=['u+x',/Change/];await m._perm.askAndChmod({paths:[p('sub')],recursive:true,hasFolder:true,description:'sub'});ck('go changes',(fs.statSync(p('sub/in.txt')).mode&0o100)!==0,mode('sub/in.txt'));ck('link keeps its icon',/symlink/.test(b.items.find(i=>i.name==='link.py').iconPath.id))}
 }m.active.value?.dispose();
 }catch(e){log.push('EXC '+e.stack)}fs.writeFileSync(process.env.FBP_OUT,log.join('\n')+'\n');fs.rmSync(base,{recursive:true,force:true})};

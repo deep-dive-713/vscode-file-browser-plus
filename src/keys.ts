@@ -1,4 +1,4 @@
-import { QuickInputButton, ThemeIcon } from "vscode";
+import { l10n, QuickInputButton, ThemeIcon } from "vscode";
 import type { FileBrowser } from "./browser";
 import { dotfilesHidden, OPEN_TO_SIDE_KEY } from "./fileitem";
 import { Key } from "./hint";
@@ -16,63 +16,63 @@ export interface ListButton extends QuickInputButton {
 export const listButtons: ListButton[] = [
   {
     iconPath: new ThemeIcon("keyboard"),
-    tooltip: "Show keys (Ctrl + H)",
+    tooltip: l10n.t("Show keys (Ctrl + H)"),
     run: (list) => list.showKeyList(),
   },
   {
     iconPath: new ThemeIcon("ellipsis"),
-    tooltip: "Actions on the selected item (Ctrl + A)",
+    tooltip: l10n.t("Actions on the selected item (Ctrl + A)"),
     run: (list) => list.actions(),
   },
   {
     iconPath: new ThemeIcon("new-folder"),
-    tooltip: "New folder in this folder",
+    tooltip: l10n.t("New folder in this folder"),
     run: (list) => list.newFolder(),
   },
   {
     iconPath: new ThemeIcon("list-tree"),
-    tooltip: "Search subfolders too: on/off (Ctrl + F)",
+    tooltip: l10n.t("Search subfolders too: on/off (Ctrl + F)"),
     run: (list) => list.toggleSearch(),
   },
   {
     iconPath: new ThemeIcon("search"),
-    tooltip: "Search text in files: on/off (Ctrl + G)",
+    tooltip: l10n.t("Search text in files: on/off (Ctrl + G)"),
     run: (list) => list.toggleContents(),
   },
   {
     iconPath: new ThemeIcon("sort-precedence"),
-    tooltip: "Sort by name, newest or largest (Ctrl + S)",
+    tooltip: l10n.t("Sort by name, newest or largest (Ctrl + S)"),
     run: (list) => list.changeSort(),
   },
   {
     iconPath: new ThemeIcon("eye"),
-    tooltip: "Preview the selected file: on/off (Ctrl + P)",
+    tooltip: l10n.t("Preview the selected file: on/off (Ctrl + P)"),
     run: (list) => list.togglePreview(),
   },
   {
     iconPath: new ThemeIcon("bookmark"),
-    tooltip: "Bookmarks and recent files (Ctrl + B)",
+    tooltip: l10n.t("Bookmarks and recent files (Ctrl + B)"),
     run: (list) => list.showPlaces(),
   },
   // The straight arrows are for ← and →, which go up and into folders.
   {
     iconPath: new ThemeIcon("discard"),
-    tooltip: `Back to the folder before (${BACK_KEY})`,
+    tooltip: l10n.t("Back to the folder before ({0})", BACK_KEY),
     run: (list) => list.goBack(),
   },
   {
     iconPath: new ThemeIcon("redo"),
-    tooltip: `Forward again (${FORWARD_KEY})`,
+    tooltip: l10n.t("Forward again ({0})", FORWARD_KEY),
     run: (list) => list.goForward(),
   },
   {
     iconPath: new ThemeIcon("arrow-left"),
-    tooltip: "Go up to the parent folder (←)",
+    tooltip: l10n.t("Go up to the parent folder (←)"),
     run: (list) => list.stepOut(),
   },
   {
     iconPath: new ThemeIcon("arrow-right"),
-    tooltip: "Go into the folder (→)",
+    tooltip: l10n.t("Go into the folder (→)"),
     run: (list) => list.stepIn(),
   },
 ];
@@ -81,32 +81,38 @@ export const listButtons: ListButton[] = [
 export function listKeys(list: FileBrowser): Key[] {
   const up = {
     key: "←",
-    does: "Up to the parent folder",
+    does: l10n.t("Up to the parent folder"),
+    keyword: "parent folder",
     run: () => list.stepOut(),
   };
   const into = {
     key: "→",
-    does: "Into the folder",
+    does: l10n.t("Into the folder"),
+    keyword: "into folder",
     run: () => list.stepIn(),
   };
   const back = {
     key: BACK_KEY,
-    does: "Back to the folder before",
+    does: l10n.t("Back to the folder before"),
+    keyword: "back",
     run: () => list.goBack(),
   };
   const forward = {
     key: FORWARD_KEY,
-    does: "Forward again",
+    does: l10n.t("Forward again"),
+    keyword: "forward",
     run: () => list.goForward(),
   };
   const bookmarks = {
     key: "Ctrl + B",
-    does: "Bookmarks and recent files",
+    does: l10n.t("Bookmarks and recent files"),
+    keyword: "bookmarks",
     run: () => list.showPlaces(),
   };
   const sort = {
     key: "Ctrl + S",
-    does: "Sort by name, newest or largest",
+    does: l10n.t("Sort by name, newest or largest"),
+    keyword: "sort",
     run: () => list.changeSort(),
   };
   if (list.choosing) {
@@ -117,21 +123,24 @@ export function listKeys(list: FileBrowser): Key[] {
       key: "Ctrl + F",
       does:
         list.search === "names"
-          ? "Search this folder only"
-          : "Search subfolders",
+          ? l10n.t("Search this folder only")
+          : l10n.t("Search subfolders"),
+      keyword: "search",
       run: () => list.toggleSearch(),
     },
     {
       key: "Ctrl + G",
       does:
         list.search === "contents"
-          ? "Stop searching in files"
-          : "Search text in files",
+          ? l10n.t("Stop searching in files")
+          : l10n.t("Search text in files"),
+      keyword: "search text",
       run: () => list.toggleContents(),
     },
     {
       key: "Ctrl + A",
-      does: "Actions (copy, rename, delete…)",
+      does: l10n.t("Actions (copy, rename, delete…)"),
+      keyword: "actions",
       run: () => list.actions(),
     },
     ...(list.searching
@@ -139,38 +148,46 @@ export function listKeys(list: FileBrowser): Key[] {
       : [
           {
             key: "Ctrl + M",
-            does: "Mark or unmark, to act on several items",
+            does: l10n.t("Mark or unmark, to act on several items"),
+            keyword: "mark",
             run: () => list.toggleMark(),
           },
         ]),
     ...(list.searching ? [] : [sort]),
     {
       key: OPEN_TO_SIDE_KEY,
-      does: "Open the file to the side",
+      does: l10n.t("Open the file to the side"),
+      keyword: "open to side",
       run: () => list.openActiveToSide(),
     },
     {
       key: "Ctrl + P",
       does: previewWanted()
-        ? "Stop previewing files"
-        : "Preview the selected file",
+        ? l10n.t("Stop previewing files")
+        : l10n.t("Preview the selected file"),
+      keyword: "preview",
       run: () => list.togglePreview(),
     },
     {
       key: "Ctrl + I",
       does: dotfilesHidden()
-        ? "Show dotfiles"
-        : "Hide dotfiles (names starting with .)",
+        ? l10n.t("Show dotfiles")
+        : l10n.t("Hide dotfiles (names starting with .)"),
+      keyword: "dotfiles",
       run: () => list.toggleDotfiles(),
     },
     {
       key: "Ctrl + D",
-      does: "Change the date format",
+      does: l10n.t("Change the date format"),
+      keyword: "date format",
       run: () => list.changeDateFormat(),
     },
     {
       key: "Ctrl + U",
-      does: "Calculate the size of the selected folder (on . all folders here)",
+      does: l10n.t(
+        "Calculate the size of the selected folder (on . all folders here)",
+      ),
+      keyword: "size",
       run: () => list.calculateSelectedSize(),
     },
     bookmarks,
@@ -180,7 +197,8 @@ export function listKeys(list: FileBrowser): Key[] {
     forward,
     {
       key: "Tab",
-      does: "Complete the name",
+      does: l10n.t("Complete the name"),
+      keyword: "complete",
       run: () => list.tabCompletion(true),
     },
   ];

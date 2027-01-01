@@ -15,3 +15,4 @@ vsc-extension-quickstart.md
 **/*.ts
 images/file-browser.gif
 test/**
+README.*.md

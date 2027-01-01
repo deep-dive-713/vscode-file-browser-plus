@@ -1,6 +1,6 @@
 import * as FS from "fs";
 import * as OSPath from "path";
-import { Uri } from "vscode";
+import { l10n, Uri } from "vscode";
 
 /** Extra information shown next to each entry. Only available for `file:` URIs. */
 export interface EntryDetails {
@@ -152,7 +152,10 @@ export function parseChmod(
   for (const clause of text.split(",")) {
     const match = /^([ugoa]*)([-+=])([rwxXst]*)$/.exec(clause.trim());
     if (!match) {
-      return `"${clause.trim()}" is not a valid mode. Use octal (755) or symbolic (u+x,go-w).`;
+      return l10n.t(
+        '"{0}" is not a valid mode. Use octal (755) or symbolic (u+x,go-w).',
+        clause.trim(),
+      );
     }
     const [, whoText, op, permText] = match;
     const who = whoText === "" || whoText.includes("a") ? "ugo" : whoText;

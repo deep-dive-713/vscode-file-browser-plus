@@ -1,7 +1,8 @@
 import * as vscode from "vscode";
 import * as FS from "fs";
 import * as OSPath from "path";
-import { Uri } from "vscode";
+import { l10n, Uri } from "vscode";
+import { choose } from "./keywords";
 
 /** A file or folder waiting to be copied or moved to a folder that is yet to be chosen. */
 export interface Transfer {
@@ -26,18 +27,21 @@ export async function runTransfer(
   several = false,
 ): Promise<string | typeof SKIP | typeof STOP | undefined> {
   const { source, move, isDirectory: isFolder } = transfer;
-  const verb = move ? "move" : "copy";
   const from = await location(source);
   let name = transfer.name;
   let target = Uri.joinPath(folder, name);
   if (isFolder && isSameOrInside(await parentLocation(target), from)) {
     vscode.window.showErrorMessage(
-      `Can't ${verb} the folder "${name}" into itself`,
+      move
+        ? l10n.t('Can\'t move the folder "{0}" into itself', name)
+        : l10n.t('Can\'t copy the folder "{0}" into itself', name),
     );
     return undefined;
   }
   if (move && (await location(target)) === from) {
-    vscode.window.showInformationMessage(`"${name}" is already in this folder`);
+    vscode.window.showInformationMessage(
+      l10n.t('"{0}" is already in this folder', name),
+    );
     return undefined;
   }
 
@@ -45,20 +49,21 @@ export async function runTransfer(
   while (!replace && (await exists(target))) {
     // Replacing the item itself, or a folder that contains it, would destroy it.
     const canReplace = !isSameOrInside(from, await location(target));
-    const rename = "$(edit) Use another name…";
-    const overwrite = (await isDirectory(target))
-      ? "$(warning) Overwrite: replace the existing folder and everything in it"
-      : "$(warning) Overwrite the existing file";
-    const skip = "$(debug-step-over) Skip this one";
-    const cancel = several ? "$(close) Stop here" : "$(close) Cancel";
-    const choice = await vscode.window.showQuickPick(
+    const rename = `$(edit) ${l10n.t("Use another name…")}`;
+    const replaceIt = (await isDirectory(target))
+      ? l10n.t("Overwrite: replace the existing folder and everything in it")
+      : l10n.t("Overwrite the existing file");
+    const overwrite = `$(warning) ${replaceIt}`;
+    const skip = `$(debug-step-over) ${l10n.t("Skip this one")}`;
+    const cancel = `$(close) ${several ? l10n.t("Stop here") : l10n.t("Cancel")}`;
+    const choice = await choose(
       [
-        rename,
-        ...(canReplace ? [overwrite] : []),
-        ...(several ? [skip] : []),
-        cancel,
+        [rename, "another name"],
+        ...(canReplace ? [[overwrite, "overwrite"] as [string, string]] : []),
+        ...(several ? [[skip, "skip"] as [string, string]] : []),
+        [cancel, several ? "stop" : "cancel"],
       ],
-      { title: `"${name}" already exists in ${folder.fsPath}` },
+      { title: l10n.t('"{0}" already exists in {1}', name, folder.fsPath) },
     );
     if (choice === overwrite) {
       replace = true;
@@ -106,14 +111,18 @@ async function performWithProgress(
     await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
-        title: `${move ? "Moving" : "Copying"} "${name}"…`,
+        title: move
+          ? l10n.t('Moving "{0}"…', name)
+          : l10n.t('Copying "{0}"…', name),
       },
       () => perform(source, target, move, replace),
     );
     return true;
   } catch (error) {
     vscode.window.showErrorMessage(
-      `Failed to ${move ? "move" : "copy"} "${name}": ${reason(error)}`,
+      move
+        ? l10n.t('Failed to move "{0}": {1}', name, reason(error))
+        : l10n.t('Failed to copy "{0}": {1}', name, reason(error)),
     );
     return false;
   }
@@ -130,7 +139,7 @@ async function perform(
   const backupName = `.${OSPath.posix.basename(target.path)}.backup-${Date.now()}`;
   const backup = replace ? Uri.joinPath(target, "..", backupName) : undefined;
   const kept = backup
-    ? ` What was there before is kept as "${backup.fsPath}".`
+    ? ` ${l10n.t('What was there before is kept as "{0}".', backup.fsPath)}`
     : "";
   if (backup) {
     await fs.rename(target, backup, { overwrite: false });
@@ -141,7 +150,7 @@ async function perform(
       (source.scheme !== "file" || (await onSameDisk(source, target)))
     ) {
       if (!(await renameInVsCode(source, target))) {
-        throw new Error("VS Code could not move it");
+        throw new Error(l10n.t("VS Code could not move it"));
       }
     } else if (source.scheme === "file") {
       await (move ? moveOnDisk : copyOnDisk)(source.fsPath, target.fsPath);
@@ -152,7 +161,11 @@ async function perform(
     if (await exists(target)) {
       // What was moved may be only in the target by now, so don't clean it up.
       throw new Error(
-        `${reason(error)}. Compare "${target.fsPath}" with the original.${kept}`,
+        l10n.t(
+          '{0}. Compare "{1}" with the original.',
+          reason(error),
+          target.fsPath,
+        ) + kept,
       );
     }
     if (backup) {
@@ -169,7 +182,10 @@ async function perform(
       .delete(backup, { recursive: true, useTrash: false })
       .then(undefined, () => {
         vscode.window.showWarningMessage(
-          `The replaced item could not be deleted and is left as "${backup.fsPath}"`,
+          l10n.t(
+            'The replaced item could not be deleted and is left as "{0}"',
+            backup.fsPath,
+          ),
         );
       });
   }
@@ -230,7 +246,10 @@ async function moveOnDisk(source: string, target: string) {
   }
   await FS.promises.rm(source, { recursive: true }).catch((error) => {
     throw new Error(
-      `Copied, but the original could not be deleted: ${reason(error)}`,
+      l10n.t(
+        "Copied, but the original could not be deleted: {0}",
+        reason(error),
+      ),
     );
   });
 }
@@ -260,7 +279,7 @@ async function copyTree(source: string, target: string, exact: boolean) {
   } else if (st.isFile()) {
     await FS.promises.copyFile(source, target, FS.constants.COPYFILE_EXCL);
   } else {
-    throw new Error(`"${source}" is not a file, folder or link`);
+    throw new Error(l10n.t('"{0}" is not a file, folder or link', source));
   }
   if (exact) {
     await FS.promises.utimes(target, st.atime, st.mtime);
@@ -284,16 +303,18 @@ export async function askName(
     suggestion = `${stem}${sameName ? "_" : "_copy"}${i}${extension}`;
   }
   const result = await vscode.window.showInputBox({
-    prompt: `${sameName ? "File name" : "New name"} in ${folder.fsPath}`,
+    prompt: sameName
+      ? l10n.t("File name in {0}", folder.fsPath)
+      : l10n.t("New name in {0}", folder.fsPath),
     value: suggestion,
     valueSelection: [0, suggestion.length - extension.length],
     validateInput: async (value) => {
       const text = value.trim();
       if (["", ".", ".."].includes(text) || /[\\/]/.test(text)) {
-        return "Enter a name without /";
+        return l10n.t("Enter a name without /");
       }
       const taken = await exists(Uri.joinPath(folder, text));
-      return taken ? `"${text}" already exists` : undefined;
+      return taken ? l10n.t('"{0}" already exists', text) : undefined;
     },
   });
   return result?.trim();

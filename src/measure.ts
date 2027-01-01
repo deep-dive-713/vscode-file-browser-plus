@@ -4,7 +4,7 @@ import { CharWidths, FontWidths, MEASURED, setCharWidths } from "./columns";
 
 const STORAGE_KEY = "charWidths";
 /** Change this when the measured characters or the way to measure them change. */
-const VERSION = 1;
+const VERSION = 2;
 const TIMEOUT_MS = 5000;
 
 interface Saved extends CharWidths {
@@ -110,6 +110,22 @@ const languageFonts: { [os: string]: { [language: string]: string } } = {
   },
 };
 
+/**
+ * The pairs of other characters than ASCII in the translated texts. Some fonts move kana closer
+ * together, too, and there are too many pairs to measure them all.
+ */
+function translatedPairs(): string[] {
+  const pairs = new Set<string>();
+  for (const text of Object.values(vscode.l10n.bundle ?? {})) {
+    for (const [first, second] of text.matchAll(
+      /[^\0-\x7f](?=([^\0-\x7f]))/gu,
+    )) {
+      pairs.add(first + second);
+    }
+  }
+  return [...pairs];
+}
+
 /** Measures at the real sizes, as some systems round the widths to whole pixels. */
 function page(): string {
   const nonce = randomBytes(16).toString("hex");
@@ -134,6 +150,7 @@ function page(): string {
 const api = acquireVsCodeApi();
 const codes = ${JSON.stringify(MEASURED)};
 const extra = ${JSON.stringify(extra)};
+const translated = ${JSON.stringify(translatedPairs())};
 const main = getComputedStyle(document.documentElement).getPropertyValue("--vscode-font-family");
 const os = /Segoe/.test(main) ? "windows" : /-apple-system/.test(main) ? "mac" : "linux";
 const fonts = main.replace(/,?\\s*sans-serif\\s*$/, "");
@@ -142,16 +159,28 @@ function measure(size) {
     const box = document.createElement("div");
     box.style.fontFamily = family;
     box.style.fontSize = size + "px";
-    const spans = codes.map((code) => {
+    const show = (text) => {
         const span = document.createElement("span");
         span.style.display = "inline-block";
-        span.textContent = String.fromCodePoint(code);
+        span.textContent = text;
         box.append(span);
         return span;
-    });
+    };
+    const spans = codes.map((code) => show(String.fromCodePoint(code)));
+    // Not in the canvas, which may not move kana closer together as the list does.
+    const shownPairs = translated.map((pair) => [pair, [pair, ...pair].map(show)]);
     document.body.append(box);
     const inThousandths = (pixels) => Math.round((pixels / size) * 1000);
     const chars = spans.map((span) => inThousandths(span.getBoundingClientRect().width));
+    const pairs = {};
+    for (const [pair, shown] of shownPairs) {
+        const [both, a, b] = shown.map((span) => span.getBoundingClientRect().width);
+        const difference = inThousandths(both - a - b);
+        // Smaller ones come from rounding.
+        if (Math.abs(difference) > 3) {
+            pairs[pair] = difference;
+        }
+    }
     box.remove();
 
     const context = document.createElement("canvas").getContext("2d");
@@ -159,7 +188,6 @@ function measure(size) {
     const width = (text) => context.measureText(text).width;
     const ascii = codes.filter((code) => code < 0x7f).map((code) => String.fromCharCode(code));
     const alone = ascii.map(width);
-    const pairs = {};
     ascii.forEach((a, i) =>
         ascii.forEach((b, j) => {
             const difference = inThousandths(width(a + b) - alone[i] - alone[j]);
