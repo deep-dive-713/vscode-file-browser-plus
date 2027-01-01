@@ -14,23 +14,23 @@ differs from the original.
 
 ## Getting started
 
-Press `Ctrl + O` (`Cmd + O` on macOS), or click the folder icon at the top of the Explorer. The list
-starts in the folder of the file you are editing, or else in your workspace or home folder.
+Click the folder icon at the top of the Explorer, or run "File Browser Plus: Open" from the command
+palette. The list starts in the folder of the file you are editing, or else in your workspace or home
+folder.
 
 - Type a part of a name and press `Enter` to open the best match. `Tab` completes the name.
 - `→` goes into a folder, and `←` goes up to its parent.
 - `Ctrl + A`, or `→` on a file, lists what you can do with the selected item.
 - `Ctrl + H` lists all the keys. Everything can be done with the mouse, too.
 
-`Ctrl + O` replaces the file dialog of VS Code. To use another key, such as `C-x C-f` if you're an
-Emacs expat, put this in your `keybindings.json` (on macOS, with `cmd+o`):
+No key opens the list until you choose one. To use `Ctrl + O` in place of the file dialog of VS Code,
+run "Preferences: Open Keyboard Shortcuts (JSON)" and add this to the file (on macOS, with `cmd+o`):
 
 ```json
-[
-  { "key": "ctrl+o", "command": "-file-browser-plus.open" },
-  { "key": "ctrl+x ctrl+f", "command": "file-browser-plus.open" }
-]
+[{ "key": "ctrl+o", "command": "file-browser-plus.open" }]
 ```
+
+If you're an Emacs expat, you may prefer `ctrl+x ctrl+f` as the key.
 
 The first time you open the list, a tab appears for a moment to measure the font, so that the
 columns line up. Run "File Browser Plus: Line Up Columns Again" after you change the font.

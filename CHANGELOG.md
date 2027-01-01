@@ -21,8 +21,9 @@ First release as File Browser Plus, a fork of `bodil.file-browser` 0.2.11.
   - Create a new folder or a new file in the listed folder (title bar button, command, actions).
   - Save a new, unsaved file in a folder chosen from the list (`Ctrl + Shift + S`, or a button in
     the editor).
-  - More actions: open with another editor, compare with another file, copy the full or relative
-    path, open a terminal, show in the file manager of the system, add a folder to the workspace.
+  - More actions: open with another editor, compare with another file, copy the absolute or
+    relative path, open a terminal, show in the file manager of the system, add a folder to the
+    workspace.
   - Open a file to the side with a button, `Ctrl + Enter` or the `file-browser-plus.openToSide`
     command (adapted from bodil/vscode-file-browser#53).
 - Finding and going places:
@@ -42,8 +43,8 @@ First release as File Browser Plus, a fork of `bodil.file-browser` 0.2.11.
     calculate the sizes of all folders in the list.
   - Show the icons of the file icon theme, in VS Code 1.108 or later.
 - The list:
-  - Open it with `Ctrl + O` (`Cmd + O` on macOS), in place of the file dialog of VS Code, or with an
-    icon in the Explorer.
+  - Open it with an icon in the Explorer, or with a key of your choice. The README shows how to use
+    `Ctrl + O`.
   - List all keys with `Ctrl + H`. There are buttons for the mouse, too.
   - Preview the selected file with `Ctrl + P`. This is off by default.
   - Hide or show dotfiles with `Ctrl + I`.

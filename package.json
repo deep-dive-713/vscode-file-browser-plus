@@ -289,11 +289,6 @@
     },
     "keybindings": [
       {
-        "key": "ctrl+o",
-        "mac": "cmd+o",
-        "command": "file-browser-plus.open"
-      },
-      {
         "key": "right",
         "command": "file-browser-plus.stepIn",
         "when": "inFileBrowserPlus"
