@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { Uri } from "vscode";
+import { l10n, Uri } from "vscode";
 import { lookUpwards, Path } from "./path";
 import ignore from "ignore";
 import { Ignore } from "ignore";
@@ -74,7 +74,7 @@ export class Rules {
       if (ignored) {
         item.alwaysShow = false;
         if (config(ConfigItem.LabelIgnoredFiles)) {
-          item.ignoredLabel = `(in ${this.name})`;
+          item.ignoredLabel = l10n.t("(in {0})", this.name);
         }
       }
       return item;

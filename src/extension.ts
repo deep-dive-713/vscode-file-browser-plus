@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { Uri } from "vscode";
+import { l10n, Uri } from "vscode";
 import * as OS from "os";
 import * as OSPath from "path";
 import { None, Option, Some } from "@bodil/opt";
@@ -13,6 +13,7 @@ import { Path } from "./path";
 import { choosePlace, removeSelectedPlace } from "./places";
 import { activeUri, trackRecent } from "./recent";
 import { savingOf } from "./save";
+import { whereClosed } from "./visits";
 
 /** The first folder of the workspace, or the home folder. */
 const startFolder = () =>
@@ -66,7 +67,7 @@ export function activate(context: vscode.ExtensionContext) {
     if (changed) {
       active.ifSome((active) => active.realign());
     } else if (again) {
-      vscode.window.showErrorMessage("Can't measure the font");
+      vscode.window.showErrorMessage(l10n.t("Can't measure the font"));
     }
     return true;
   };
@@ -85,8 +86,18 @@ export function activate(context: vscode.ExtensionContext) {
       path = new Path(uri);
       file = path.pop();
     }
+    const last = await whereClosed();
     // The first time, before the list is shown, as the tab for it could close the list.
-    if (await measure()) {
+    if (!(await measure())) {
+      return;
+    }
+    // `active` may have changed since it was looked at above.
+    const opened = active as Option<FileBrowser>;
+    if (opened.isSome()) {
+      opened.value.show();
+    } else if (last) {
+      openList(last.folder, last.file, { search: last.search });
+    } else {
       openList(path, file);
     }
   });
@@ -112,7 +123,7 @@ export function activate(context: vscode.ExtensionContext) {
     const document = vscode.window.activeTextEditor?.document;
     if (!document?.isUntitled) {
       vscode.window.showInformationMessage(
-        "This is for new files that were never saved",
+        l10n.t("This is for new files that were never saved"),
       );
       return;
     }
@@ -122,7 +133,7 @@ export function activate(context: vscode.ExtensionContext) {
       : new Path(startFolder());
     if (await measure()) {
       active.ifSome((active) => active.dispose());
-      openList(folder, None, savingOf(document));
+      openList(folder, None, { saving: savingOf(document) });
     }
   });
   register("goToPlace", async () => {

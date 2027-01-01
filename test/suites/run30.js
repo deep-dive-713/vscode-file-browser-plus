@@ -1,4 +1,5 @@
 const vscode=require('vscode'),fs=require('fs'),path=require('path'),os=require('os');
+/* the size of a folder in the list, with what is shown after the other details */const sizeOf=i=>i?.folderSize?`${i.folderSize.size} ${i.folderSize.note}`.trim():'';
 exports.run=async()=>{const log=[];const pause=ms=>new Promise(r=>setTimeout(r,ms*(process.env.FBP_SLOW||1)));/* until the window has caught up too */const sleep=async ms=>{await pause(ms);await vscode.commands.executeCommand('setContext','fbpTest',1)};const base=vscode.Uri.file(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'fbp30-')))).fsPath;const f=(...a)=>path.join(base,...a);
 const ck=(n,c,x)=>log.push((c?'ok ':'NG ')+n+(c?'':' '+JSON.stringify(x)));const until=async(g,ms=6000)=>{const t=Date.now();while(Date.now()-t<ms){if(await g())return true;await sleep(40)}return false};
 try{
@@ -16,12 +17,13 @@ let b=await open();await sel(b,'a.txt');await mark();ck('Ctrl+M marks and goes o
 await shot('marked');let s=await dom(`document.querySelector('.quick-input-widget').innerText`);ck('told how many',/2.marked,.Ctrl.\+.A:.actions/.test(s),s);ck('check shown',(await dom(`document.querySelectorAll('.quick-input-list .codicon-check').length`))>=2);
 await sel(b,'a.txt');await mark();ck('again: unmarked',marks(b)==='b.txt'&&item(b,'a.txt').iconPath.id!=='check',marks(b));
 await sel(b,'a.txt');for(let i=0;i<4;i++)await mark(20/(process.env.FBP_SLOW||1));await sleep(700);ck('pressed fast: each once',marks(b)==='a.txt,c.txt,d.txt'||marks(b).split(',').sort().join()==='a.txt,c.txt,d.txt',marks(b));ck('  and the next is selected',act(b)==='e.txt',act(b));
+{const real=b.lastRefresh,late=answered=>{b.lastRefresh={active:item(b,'e.txt'),earlier:[item(b,'d.txt')],answered,time:Date.now()-1000};b.current.activeItems=[item(b,'d.txt')];return b.selectedItem()?.name};const before=late(false),after=late(true);b.lastRefresh=real;ck('reported a second late: not taken for the selected one',before==='e.txt',before);ck('  but once the window has answered it is',after==='d.txt',after);await sel(b,'e.txt')}
 b.onDidTriggerItemButton({item:item(b,'d1'),button:item(b,'d1').buttons.find(x=>/Mark/.test(x.tooltip))});await sleep(400);ck('row button marks',b.marked.has('d1')&&act(b)==='d1',[marks(b),act(b)]);
 await b.update();await settle(b);ck('kept when listed again',b.marked.size===4&&item(b,'d1').iconPath.id==='check',marks(b));
 b.current.value='e.t';await sleep(400);await mark();ck('while typing',b.marked.has('e.txt')&&b.current.value==='e.t',[marks(b),b.current.value]);b.current.value='';await sleep(300);
 await b.stepIntoFolder(b.path.append('to'));await settle(b);ck('another folder: none',b.marked.size===0);await b.goBack();await settle(b);ck('back: none',b.marked.size===0&&!b.items.some(i=>i.iconPath?.id==='check'),marks(b));
 // size
-await sel(b,'d1');await mark();await mark();await sel(b,'a.txt');await mark();answers=[/total size/];await b.actions();await until(()=>/Σ/.test(b.markedSize??''));await sleep(300);ck('total size',b.markedSize==='Σ 3.0K'&&/1000B/.test(item(b,'d1').extraDescription)&&/2\.0K/.test(item(b,'d2').extraDescription),[b.markedSize,item(b,'d1').extraDescription]);await shot('size');
+await sel(b,'d1');await mark();await mark();await sel(b,'a.txt');await mark();answers=[/total size/];await b.actions();await until(()=>/Σ/.test(b.markedSize??''));await sleep(300);ck('total size',b.markedSize==='Σ 3.0K'&&/1000B/.test(sizeOf(item(b,'d1')))&&/2\.0K/.test(sizeOf(item(b,'d2'))),[b.markedSize,sizeOf(item(b,'d1'))]);await shot('size');
 b.markedSize=undefined;await key('u','KeyU',85,2);await until(()=>/Σ/.test(b.markedSize??''));ck('Ctrl+U too',b.markedSize==='Σ 3.0K',b.markedSize);
 answers=[/Unmark/];await key('a','KeyA',65,2);await sleep(300);ck('unmark all',b.marked.size===0&&!b.items.some(i=>i.iconPath?.id==='check')&&m.active.value===b,marks(b));
 // copy with a conflict

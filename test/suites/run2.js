@@ -60,7 +60,7 @@ exports.run=async()=>{
  [b,P]=await open();slowFor(/node_modules$/);
  let j=b.sizeJob;await sel('node_modules');await b.actions();let sz=b.calculateFolderSize();await sleep(250);ck('spinner',/calculating/.test(row('node_modules')),row('node_modules'));
  await type(b,'test');b.current.activeItems=[b.current.items.find(i=>i.name==='test_ccc.txt')];await sz;await sleep(200);
- ck('size shown after',/Σ 4B \(1 file\)/.test(row('node_modules')),row('node_modules'));
+ ck('size shown after',/Σ 4B\s.*\(1 file\)$/.test(row('node_modules')),row('node_modules'));
  ck('selection & new item kept',act(b)?.name==='test_ccc.txt'&&b.current.items.some(i=>i.action===0)&&b.current.value==='test',[act(b)?.name]);
  // actions do not cancel
  [b,P]=await open();await sel('node_modules');await b.actions();sz=b.calculateFolderSize();await sleep(250);await sel('README.md');await b.actions();ck('in actions',b.inActions);await sz;await b.stepOut();await sleep(200);
@@ -72,10 +72,10 @@ exports.run=async()=>{
  [b,P]=await open();await sel('node_modules');await b.actions();sz=b.calculateFolderSize();await sleep(250);await b.stepIntoFolder(P.fromFilePath(path.join(fx,'src')));await sz;await b.stepOut();await sleep(200);
  ck('leaving stops calculation',!/Σ|calculating/.test(row('node_modules')),row('node_modules'));
  fs.promises.readdir=async(p,...a)=>{if(/node_modules.p$/.test(String(p)))throw Object.assign(new Error('x'),{code:'EACCES'});return rd(p,...a)};
- [b,P]=await open();await sel('node_modules');await b.actions();await b.calculateFolderSize();ck('unreadable is lower bound',/Σ ≥ 0B \(0 files, 1 unreadable\)/.test(row('node_modules')),row('node_modules'));
+ [b,P]=await open();await sel('node_modules');await b.actions();await b.calculateFolderSize();ck('unreadable is lower bound',/Σ ≥ 0B\s.*\(0 files, 1 unreadable\)$/.test(row('node_modules')),row('node_modules'));
  fs.promises.readdir=rd;
  await cfg.update('hideIgnoredFiles',true,1);await cfg.update('labelIgnoredFiles',true,1);
- [b,P]=await open();await sel('node_modules');await b.actions();await b.calculateFolderSize();ck('label and size together',/\(in \.gitignore\).*Σ 4B/.test(row('node_modules')),row('node_modules'));
+ [b,P]=await open();await sel('node_modules');await b.actions();await b.calculateFolderSize();ck('label and size together',/Σ 4B.*\(in \.gitignore\).*\(1 file\)$/.test(row('node_modules')),row('node_modules'));
 
  // --- new features
  await cfg.update('hideIgnoredFiles',false,1);
@@ -93,7 +93,7 @@ exports.run=async()=>{
  [b,P]=await open();await sel('src');await b.actions();ck('offer add to workspace',/Add this folder/.test(labels(b)),labels(b));
  await b.stepOut();await sleep(200);await b.stepOut();await sleep(300);ck('workspace selected',act(b)?.name==='fx',act(b)?.name);await b.actions();ck('no offer when already in',!/Add this folder/.test(labels(b)),labels(b));
  const clip=await vscode.env.clipboard.readText();
- [b,P]=await open();await sel('README.md');await b.actions();await b.runAction(b.items.find(i=>/Copy the path/.test(i.label)));ck('copy path',(await vscode.env.clipboard.readText()).toLowerCase()===path.join(fx,'README.md').toLowerCase());await vscode.env.clipboard.writeText(clip);
+ [b,P]=await open();await sel('README.md');await b.actions();await b.runAction(b.items.find(i=>/Copy the absolute path/.test(i.label)));ck('copy path',(await vscode.env.clipboard.readText()).toLowerCase()===path.join(fx,'README.md').toLowerCase());await vscode.env.clipboard.writeText(clip);
  [b,P]=await open();await sel('src');await b.actions();await b.runAction(b.items.find(i=>/terminal/.test(i.label)));await sleep(300);const T=vscode.window.terminals.at(-1);ck('terminal cwd',path.basename(T?.creationOptions.cwd?.fsPath||'')==='src'&&b.disposed,T?.creationOptions);T?.dispose();
  let dels=[];prov.delete=(u,o)=>{dels.push([u.path,o]);};
  const del=async(keys)=>{[b,P]=await open();await b.stepIntoFolder(R());await sleep(200);await sel('root.txt');await b.actions();const d=b.runAction(b.items.find(i=>/Delete/.test(i.label)));for(const k of keys){await sleep(500);if(k)await vscode.commands.executeCommand('workbench.action.quickOpenSelectNext');await sleep(80);await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');}await d;await sleep(300);};

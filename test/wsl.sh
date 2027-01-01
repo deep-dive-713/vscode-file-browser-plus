@@ -37,6 +37,11 @@ for suite in "$@"; do
   rm -rf $R
   mkdir -p $R/ws
   cp -r "$WORK/dev" $R/dev
+  # As in run.sh.
+  if [ "$suite" != 38 ]; then
+    mkdir -p $R/ud/User
+    echo '{ "file-browser-plus.startIn": "currentFile" }' > $R/ud/User/settings.json
+  fi
   cp "$ROOT/test/suites/$file" $R/
   port=$((9700 + RANDOM % 200))
   FBP_PART=$part FBP_KEEP=1 FBP_PORT=$port FBP_OUT=$R/out.txt \

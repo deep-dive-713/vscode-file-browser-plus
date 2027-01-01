@@ -6,7 +6,8 @@ set -e
 DEV=$WORK/dev
 rm -rf "$DEV/out"
 mkdir -p "$DEV/node_modules/@bodil"
-cp "$ROOT/package.json" "$DEV/"
+rm -rf "$DEV/l10n"
+cp -r "$ROOT/package.json" "$ROOT"/package.nls*.json "$ROOT/l10n" "$DEV/"
 (cd "$ROOT" && tsc -p . --outDir "$DEV/out")
 [ -d "$DEV/node_modules/ignore" ] || {
   cp -rL "$ROOT/node_modules/ignore" "$DEV/node_modules/"
