@@ -5,12 +5,12 @@ on:
     tags:
       - "*"
 
-permissions:
-  contents: read
-
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets vsce prove to the Marketplace which workflow is running
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -21,10 +21,8 @@ jobs:
           node-version: 24
       - run: pnpm install --frozen-lockfile
       - run: npm run check
+      # There is no token to store: the Marketplace trusts this repository and this file name through
+      # the Trusted Publishing policy of the publisher. Renaming this file breaks that.
       # pnpm links the dependencies, which vsce can't check. They are bundled anyway.
       - name: Publish to VS Marketplace
-        uses: HaaLeo/publish-vscode-extension@v2
-        with:
-          pat: ${{ secrets.VS_MARKETPLACE_TOKEN }}
-          registryUrl: https://marketplace.visualstudio.com
-          dependencies: false
+        run: pnpm exec vsce publish --oidc --no-dependencies
