@@ -82,31 +82,37 @@ export function listKeys(list: FileBrowser): Key[] {
   const up = {
     key: "←",
     does: l10n.t("Up to the parent folder"),
+    keyword: "parent folder",
     run: () => list.stepOut(),
   };
   const into = {
     key: "→",
     does: l10n.t("Into the folder"),
+    keyword: "into folder",
     run: () => list.stepIn(),
   };
   const back = {
     key: BACK_KEY,
     does: l10n.t("Back to the folder before"),
+    keyword: "back",
     run: () => list.goBack(),
   };
   const forward = {
     key: FORWARD_KEY,
     does: l10n.t("Forward again"),
+    keyword: "forward",
     run: () => list.goForward(),
   };
   const bookmarks = {
     key: "Ctrl + B",
     does: l10n.t("Bookmarks and recent files"),
+    keyword: "bookmarks",
     run: () => list.showPlaces(),
   };
   const sort = {
     key: "Ctrl + S",
     does: l10n.t("Sort by name, newest or largest"),
+    keyword: "sort",
     run: () => list.changeSort(),
   };
   if (list.choosing) {
@@ -119,6 +125,7 @@ export function listKeys(list: FileBrowser): Key[] {
         list.search === "names"
           ? l10n.t("Search this folder only")
           : l10n.t("Search subfolders"),
+      keyword: "search",
       run: () => list.toggleSearch(),
     },
     {
@@ -127,11 +134,13 @@ export function listKeys(list: FileBrowser): Key[] {
         list.search === "contents"
           ? l10n.t("Stop searching in files")
           : l10n.t("Search text in files"),
+      keyword: "search text",
       run: () => list.toggleContents(),
     },
     {
       key: "Ctrl + A",
       does: l10n.t("Actions (copy, rename, delete…)"),
+      keyword: "actions",
       run: () => list.actions(),
     },
     ...(list.searching
@@ -140,6 +149,7 @@ export function listKeys(list: FileBrowser): Key[] {
           {
             key: "Ctrl + M",
             does: l10n.t("Mark or unmark, to act on several items"),
+            keyword: "mark",
             run: () => list.toggleMark(),
           },
         ]),
@@ -147,6 +157,7 @@ export function listKeys(list: FileBrowser): Key[] {
     {
       key: OPEN_TO_SIDE_KEY,
       does: l10n.t("Open the file to the side"),
+      keyword: "open to side",
       run: () => list.openActiveToSide(),
     },
     {
@@ -154,6 +165,7 @@ export function listKeys(list: FileBrowser): Key[] {
       does: previewWanted()
         ? l10n.t("Stop previewing files")
         : l10n.t("Preview the selected file"),
+      keyword: "preview",
       run: () => list.togglePreview(),
     },
     {
@@ -161,11 +173,13 @@ export function listKeys(list: FileBrowser): Key[] {
       does: dotfilesHidden()
         ? l10n.t("Show dotfiles")
         : l10n.t("Hide dotfiles (names starting with .)"),
+      keyword: "dotfiles",
       run: () => list.toggleDotfiles(),
     },
     {
       key: "Ctrl + D",
       does: l10n.t("Change the date format"),
+      keyword: "date format",
       run: () => list.changeDateFormat(),
     },
     {
@@ -173,6 +187,7 @@ export function listKeys(list: FileBrowser): Key[] {
       does: l10n.t(
         "Calculate the size of the selected folder (on . all folders here)",
       ),
+      keyword: "size",
       run: () => list.calculateSelectedSize(),
     },
     bookmarks,
@@ -183,6 +198,7 @@ export function listKeys(list: FileBrowser): Key[] {
     {
       key: "Tab",
       does: l10n.t("Complete the name"),
+      keyword: "complete",
       run: () => list.tabCompletion(true),
     },
   ];

@@ -53,8 +53,14 @@ import {
   searchLimits,
 } from "./find";
 import { chooseKey, keyHint, showKeys } from "./hint";
-import { dotActions, fileActions, folderActions } from "./itemactions";
+import {
+  dotActions,
+  fileActions,
+  findable,
+  folderActions,
+} from "./itemactions";
 import { ListButton, listButtons, listKeys } from "./keys";
+import { choose } from "./keywords";
 import { chooseMarkedAction, confirmDelete, MarkedAction } from "./marks";
 import { lookUpOwner } from "./owners";
 import { endsWithPathSeparator, isPartOfNetworkPath, Path } from "./path";
@@ -433,6 +439,8 @@ export class FileBrowser {
       this.current.value = "";
     }
     this.current.keepScrollPosition = keepScroll;
+    // Of files, these are the details. Of actions, the keywords.
+    this.current.matchOnDescription = this.inActions;
     this.visible = true;
     this.current.show();
     this.current.busy = true;
@@ -485,13 +493,13 @@ export class FileBrowser {
       return;
     }
     if (this.inActions && isFile(stat)) {
-      this.items = fileActions(path, hint);
+      this.items = findable(fileActions(path, hint));
       this.current.items = this.items;
     } else if (this.inActions && isFolder(stat)) {
-      this.items = folderActions(path, hint);
-      if (this.returnTo) {
-        this.items = dotActions(this.items, this.returnTo.name);
-      }
+      const actions = folderActions(path, hint);
+      this.items = findable(
+        this.returnTo ? dotActions(actions, this.returnTo.name) : actions,
+      );
       this.current.items = this.items;
     } else if (isFolder(stat)) {
       if (this.search === "contents") {
@@ -2041,8 +2049,11 @@ export class FileBrowser {
         ? l10n.t('Move the folder "{0}" to the trash', name)
         : l10n.t('Move the file "{0}" to the trash', name);
       const goAhead = `$(trash) ${toTrash}`;
-      const result = await vscode.window.showQuickPick(
-        [`$(close) ${l10n.t("Cancel")}`, goAhead],
+      const result = await choose(
+        [
+          [`$(close) ${l10n.t("Cancel")}`, "cancel"],
+          [goAhead, "trash"],
+        ],
         {},
       );
       if (result === goAhead) {

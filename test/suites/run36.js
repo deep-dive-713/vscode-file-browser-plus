@@ -37,20 +37,35 @@ exports.run = async () => {
         const settle = async () => { await until(() => !b.updating && !b.walking && !b.current.busy); await sleep(500); };
         const go = async (p) => { await b.stepIntoFolder(b.path.constructor.fromFilePath(p)); await settle(); };
         const sel = async (n) => { b.current.activeItems = [b.items.find((i) => i.name === n)]; await sleep(250); };
-        const labels = () => b.items.map((i) => i.label.replace(/^\$\([^)]*\) /, ''));
+        const labels = () => b.items.map((i) => i.label.replace(/^\$\([^)]*\) /, '').trimEnd());
         await go(base);
         let r = await rows(); ck('list', /^\. ?このフォルダー$/.test(r[0]) && /^\.\. ?親フォルダー$/.test(r[1]), r); await shot('list');
         ck('hint', /キーの一覧/.test(b.current.prompt ?? b.current.placeholder), [b.current.prompt, b.current.placeholder]);
         ck('buttons', b.current.buttons.every((x) => /[ぁ-んァ-ヶ一-龠]/.test(x.tooltip)), b.current.buttons.map((x) => x.tooltip));
 
         vscode.commands.executeCommand('file-browser-plus.showKeys'); await sleep(900); r = await rows();
-        ck('keys', r[0] === 'Ctrl + F 下のフォルダーも検索', r);
+        ck('keys', r[0] === 'Ctrl + F 下のフォルダーも検索 search', r);
         const cols = await dom(`[...document.querySelectorAll('.quick-input-list .monaco-list-row .label-description')].map(d => { const t = document.createTreeWalker(d, 4).nextNode(), g = document.createRange(), i = t.data.search(/\\S/); g.setStart(t, i); g.setEnd(t, i + 1); return g.getBoundingClientRect().left; })`);
         ck('keys aligned', Math.max(...cols) - Math.min(...cols) < 2, cols); await shot('keys');
         await vscode.commands.executeCommand('file-browser-plus.closeKeys'); await sleep(600);
 
         await sel('d'); await b.actions(); await settle();
         ck('actions', labels()[0] === 'このフォルダーを開く' && labels().every((t) => /[ぁ-んァ-ヶ一-龠]/.test(t)), labels()); await shot('actions');
+        ck('a keyword for each action', b.items.every((i) => i.description), b.items.filter((i) => !i.description).map((i) => i.label));
+        const edges = await dom(`[...document.querySelectorAll('.quick-input-list .monaco-list-row .label-description')].map(d => { const t = document.createTreeWalker(d, 4).nextNode(), g = document.createRange(), i = t.data.search(/\\S/); g.setStart(t, i); g.setEnd(t, i + 1); return g.getBoundingClientRect().left; })`);
+        ck('keywords aligned', edges.length > 5 && Math.max(...edges) - Math.min(...edges) < 2, edges);
+        // Typed as the user does.
+        const type = async (text) => { b.current.value = ''; await sleep(200); await send('Input.insertText', { text }); await sleep(600); return rows(); };
+        r = await type('move'); ck('found by the keyword', r.length === 1 && r[0] === 'このフォルダーを移動… move', r);
+        r = await type('MOVE'); ck('in capitals', r.length === 1 && /移動/.test(r[0]), r); await shot('keyword');
+        r = await type('path'); ck('found by a part', r.length > 0 && r.every((t) => /パスをコピー copy .*path$/.test(t)), r);
+        r = await type('移動'); ck('found by the Japanese text', r.length === 1 && /移動/.test(r[0]), r);
+        r = await type('copy'); ck('the shortest first', r.length > 1 && r[0] === 'このフォルダーをコピー… copy', r);
+        for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+        await until(() => b.choosing); await settle(); ck('Enter runs it', b.choosing?.kind === 'copy', b.choosing);
+        ck('details of files are not searched', !b.current.matchOnDescription);
+        await b.runAction(b.items.find((i) => /キャンセル/.test(i.label))); await settle(); await go(base);
+        await sel('d'); await b.actions(); await settle();
         await b.stepOut(); await settle();
         await sel('d'); await b.calculateSelectedSize(); await sleep(400);
         ck('folder size', sizeOf(b.items.find((i) => i.name === 'd')) === 'Σ 2.0K (1 ファイル)', sizeOf(b.items.find((i) => i.name === 'd')));
@@ -62,14 +77,16 @@ exports.run = async () => {
 
         // The choices are found by their texts, so these must work in any language.
         const asked = []; let answers = [];
-        V.window.showQuickPick = async (items, o) => { asked.push({ items: items.map((i) => i.label ?? i), o }); const a = answers.shift(); return a && items.find((i) => a.test(i.label ?? i)); };
+        V.window.showQuickPick = async (items, o) => { asked.push({ items: items.map((i) => (i.label ?? i).trimEnd()), keywords: items.map((i) => i.description), o }); const a = answers.shift(); return a && items.find((i) => a.test(i.label ?? i)); };
         await sel('a.txt'); b.toggleMark(); await sleep(300); await sel('b.txt'); b.toggleMark(); await sleep(300);
         answers = [/コピー/]; await b.actions(); await settle();
-        ck('marked items', asked[0].o.title === '2 件に印' && asked[0].items[0] === '$(files) 2 件をコピー…', asked[0]);
+        ck('marked items', asked[0].o.title === '2 件に印' && asked[0].items[0] === '$(files) 2 件をコピー…' && asked[0].keywords.join() === 'copy,move,delete,size,unmark' && asked[0].o.matchOnDescription, asked[0]);
         ck('choosing', b.current.title === `2 件のコピー先: ${base}` && b.items[0].label === '$(check) 2 件をここにコピー', [b.current.title, b.items[0].label]);
         await go(f('to')); await b.runAction(b.items[0]); await settle();
         ck('copied', fs.existsSync(f('to/a.txt')) && fs.existsSync(f('to/b.txt')), fs.readdirSync(f('to')));
-        await sel('a.txt'); await b.actions(); await settle(); asked.length = 0; answers = [/ごみ箱に移動/, /完全に削除/];
+        await sel('a.txt'); await b.actions(); await settle(); asked.length = 0;
+        ck('a keyword for each action on a file', b.items.every((i) => i.description), b.items.filter((i) => !i.description).map((i) => i.label));
+        answers = [/ごみ箱に移動/, /完全に削除/];
         await b.runAction(b.items.find((i) => /このファイルを削除/.test(i.label))); await settle();
         ck('delete asks', asked[0].items.join() === '$(close) キャンセル,$(trash) ファイル "a.txt" をごみ箱に移動', asked);
         ck('deleted', !fs.existsSync(f('to/a.txt')) && fs.existsSync(f('to/b.txt')), fs.readdirSync(f('to')));

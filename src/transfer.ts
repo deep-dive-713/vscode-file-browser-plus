@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import * as FS from "fs";
 import * as OSPath from "path";
 import { l10n, Uri } from "vscode";
+import { choose } from "./keywords";
 
 /** A file or folder waiting to be copied or moved to a folder that is yet to be chosen. */
 export interface Transfer {
@@ -55,12 +56,12 @@ export async function runTransfer(
     const overwrite = `$(warning) ${replaceIt}`;
     const skip = `$(debug-step-over) ${l10n.t("Skip this one")}`;
     const cancel = `$(close) ${several ? l10n.t("Stop here") : l10n.t("Cancel")}`;
-    const choice = await vscode.window.showQuickPick(
+    const choice = await choose(
       [
-        rename,
-        ...(canReplace ? [overwrite] : []),
-        ...(several ? [skip] : []),
-        cancel,
+        [rename, "another name"],
+        ...(canReplace ? [[overwrite, "overwrite"] as [string, string]] : []),
+        ...(several ? [[skip, "skip"] as [string, string]] : []),
+        [cancel, several ? "stop" : "cancel"],
       ],
       { title: l10n.t('"{0}" already exists in {1}', name, folder.fsPath) },
     );

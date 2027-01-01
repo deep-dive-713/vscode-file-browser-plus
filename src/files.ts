@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { FileStat, FileType, l10n, Uri } from "vscode";
 import { countItems } from "./counts";
+import { choose } from "./keywords";
 
 export const isFolder = (stat: FileStat | undefined): boolean =>
   !!stat && (stat.type & FileType.Directory) !== 0;
@@ -53,8 +54,11 @@ export async function deleteItems(
         ? l10n.t('Delete the folder "{0}" permanently', name)
         : l10n.t('Delete the file "{0}" permanently', name);
     const forever = `$(warning) ${deleteThem}`;
-    const result = await vscode.window.showQuickPick(
-      [`$(close) ${l10n.t("Cancel")}`, forever],
+    const result = await choose(
+      [
+        [`$(close) ${l10n.t("Cancel")}`, "cancel"],
+        [forever, "delete permanently"],
+      ],
       {
         title: isOne
           ? l10n.t(

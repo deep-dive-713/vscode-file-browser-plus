@@ -30,6 +30,9 @@ await sel(b,'..');await mark();await sel(b,'.');await mark();ck('cannot be marke
 // actions
 const labels=()=>b.items.map(i=>i.label).join('|');await sel(b,'.');await key('a','KeyA',65,2);await settle(b);ck('actions of .',b.inActions&&/terminal/.test(labels())&&/New file in this folder/.test(labels())&&/Calculate/.test(labels())&&!/Delete|Rename|Move|Copy this|Duplicate/.test(labels()),labels());await shot('actions');await b.stepOut();await settle(b);ck('back to .',act(b)==='.'&&b.path.fsPath.toLowerCase()===base.toLowerCase(),[act(b),b.path.fsPath]);
 await sel(b,'..');await b.actions();await settle(b);ck('actions of ..',b.inActions&&b.path.fsPath.toLowerCase()===path.dirname(base).toLowerCase()&&/Calculate/.test(labels())&&!/Delete|New f/.test(labels()),[b.path.fsPath,labels()]);await b.stepOut();await settle(b);ck('back to ..',act(b)==='..'&&b.path.fsPath.toLowerCase()===base.toLowerCase(),[act(b),b.path.fsPath]);
+// typing leaves the actions that match, without keywords in English
+await sel(b,'a.txt');await b.actions();await settle(b);ck('no keywords in English',b.items.every(i=>!i.description),b.items.map(i=>i.description));await send('Input.insertText',{text:'move'});await sleep(600);
+{const shown=(await send('Runtime.evaluate',{expression:`[...document.querySelectorAll('.quick-input-list .monaco-list-row')].map(r=>r.innerText.trim())`,returnByValue:true})).result.value;ck('actions are filtered',shown.length===1&&shown[0]==='Move this file to…',shown)}await b.stepOut();await settle(b);
 // a new folder from . goes into it
 const input=V.window.showInputBox;V.window.showInputBox=async()=>'made';await sel(b,'.');await b.actions();await settle(b);await b.runAction(b.items.find(i=>/New folder in this/.test(i.label)));await settle(b);V.window.showInputBox=input;ck('new folder is in this folder',fs.existsSync(f('made'))&&act(b)==='made',[act(b),fs.readdirSync(base)]);
 // size

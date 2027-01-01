@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { l10n } from "vscode";
 import { action, Action } from "./action";
 import { FileItem } from "./fileitem";
+import { addKeywords, keywordOf } from "./keywords";
 import { Path } from "./path";
 import { canUseNodeFs, isWindows } from "./stat";
 
@@ -146,6 +147,14 @@ export function dotActions(items: FileItem[], name: string): FileItem[] {
         ]
       : []),
   ];
+}
+
+/** Leave only those that match the typed text, also by their keywords. */
+export function findable(items: FileItem[]): FileItem[] {
+  return addKeywords(items, (item) => keywordOf(item.action)).map((item) => ({
+    ...item,
+    alwaysShow: false,
+  }));
 }
 
 /** Only for what is inside a folder of the workspace. */

@@ -54,6 +54,8 @@ First release as File Browser Plus, a fork of `bodil.file-browser` 0.2.11.
   - Hide or show dotfiles with `Ctrl + I`.
   - The list is updated when something in the folder changes.
 - Texts in Japanese, when that is the display language of VS Code. The README is in Japanese, too.
+  Short English keywords next to the actions find them without switching the keyboard.
+- Type a part of an action, such as `move`, to leave only those that match.
 - Settings for all of this. See the README.
 
 ### CHANGED

@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { l10n, QuickPick, QuickPickItem } from "vscode";
 import { alignColumns } from "./columns";
+import { keywordsWanted } from "./keywords";
 
 /** Put the keys in one text that breaks only between them. */
 export function keyHint(...keys: string[]): string {
@@ -29,6 +30,8 @@ export function showKeys<T extends QuickPickItem>(
 export interface Key {
   key: string;
   does: string;
+  /** Shown after it when the texts are translated. */
+  keyword: string;
   run: () => unknown;
 }
 
@@ -45,7 +48,10 @@ const setContext = (open: boolean) =>
 export function chooseKey(keys: Key[]): Promise<Key | undefined> {
   const picker = vscode.window.createQuickPick<QuickPickItem & { key: Key }>();
   const texts = alignColumns(
-    keys.map(({ key, does }) => ({ name: key, cells: [does] })),
+    keys.map(({ key, does, keyword }) => ({
+      name: key,
+      cells: keywordsWanted() ? [does, keyword] : [does],
+    })),
     -1,
   );
   picker.items = keys.map((key, i) => ({

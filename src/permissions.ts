@@ -4,6 +4,7 @@ import * as vscode from "vscode";
 import { FileType, InputBoxValidationSeverity, l10n } from "vscode";
 import { countFiles, countFolders, countItems } from "./counts";
 import { fileRecordCompare } from "./fileitem";
+import { choose } from "./keywords";
 import {
   chmodAll,
   countTree,
@@ -69,9 +70,14 @@ async function choosePermissionTargets(
   const only = `$(folder) ${l10n.t('Only the folder "{0}"', name)}`;
   const recursive = `$(list-tree) ${l10n.t('"{0}" and everything under it (chmod -R)', name)}`;
   const pick = `$(checklist) ${l10n.t('Choose items inside "{0}"…', name)}`;
-  const scope = await vscode.window.showQuickPick([only, recursive, pick], {
-    placeHolder: l10n.t("Change the permissions of which items?"),
-  });
+  const scope = await choose(
+    [
+      [only, "only"],
+      [recursive, "everything"],
+      [pick, "choose"],
+    ],
+    { placeHolder: l10n.t("Change the permissions of which items?") },
+  );
   if (scope === only || scope === recursive) {
     return {
       paths: [folder],
@@ -235,8 +241,11 @@ async function confirmChmod(folder: string, mode: string): Promise<boolean> {
   const items = countItems(folders + files);
   const total = complete ? items : l10n.t("at least {0}", items);
   const change = `$(key) ${l10n.t("Change the permissions of {0}", total)}`;
-  const choice = await vscode.window.showQuickPick(
-    [`$(close) ${l10n.t("Cancel")}`, change],
+  const choice = await choose(
+    [
+      [`$(close) ${l10n.t("Cancel")}`, "cancel"],
+      [change, "change"],
+    ],
     {
       title: `chmod -R ${mode} "${OSPath.basename(folder)}"`,
       placeHolder: l10n.t(

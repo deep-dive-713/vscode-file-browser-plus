@@ -82,7 +82,7 @@ the settings.
 
 ### Work on files and folders
 
-`Ctrl + A` lists the actions on the selected item:
+`Ctrl + A` lists the actions on the selected item. Type a part of one, such as `move`, to find it.
 
 - Open, open to the side, open with another editor, or compare with another file.
 - Copy, move, duplicate, rename or delete. To copy or move, go to the target folder and choose "Copy
@@ -203,7 +203,8 @@ These are from the original File Browser.
 ## Good to know
 
 - The texts are in English or Japanese, following the display language of VS Code. With any other
-  language, they are in English.
+  language, they are in English. Next to the Japanese texts of actions and keys, there are short
+  English keywords, which find them, too.
 - Details, sorting by date or size, permissions and folder sizes work only for files on a disk. That
   includes files on a Remote - SSH host or in WSL, where the extension runs on that side.
 - To copy settings and keys from the original File Browser, change `file-browser.` to

@@ -35,4 +35,5 @@ wsl -e bash test/wsl.sh 4 12 # in Linux under WSL, after test/build.sh
    `package.nls.json` to `package.nls.<language>.json`. The languages are those of VS Code, such as
    `ko` or `zh-cn`.
 2. Translate the values. Keep the keys, the placeholders such as `{0}`, and what is in backquotes.
-3. `npm run check` tells what is missing. Nothing else has to be changed.
+3. `npm run check` tells what is missing. Nothing else has to be changed. The English keywords next to
+   the actions (`src/keywords.ts`) are the same in every language.
