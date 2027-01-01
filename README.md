@@ -85,7 +85,7 @@ the settings.
   … here" or "Move … here". If the name is taken, you can use another name or overwrite.
 - Open a folder, also in a new window, or add it to the workspace.
 - Change permissions, or calculate the size of a folder.
-- Copy the full or relative path, open a terminal there, or show the item in the file manager of
+- Copy the absolute or relative path, open a terminal there, or show the item in the file manager of
   your system.
 
 To act on several items, mark them with `Ctrl + M` and press `Ctrl + A`. You can copy, move, delete

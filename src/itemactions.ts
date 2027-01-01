@@ -33,10 +33,10 @@ export function fileActions(path: Path, hint: string): FileItem[] {
   }
   items.push(
     action(
-      `$(clippy) ${l10n.t("Copy the path of this file")}`,
+      `$(clippy) ${l10n.t("Copy the absolute path of this file")}`,
       Action.CopyPath,
     ),
-    ...relativePathAction(path),
+    ...relativePathAction(path, l10n.t("Copy the relative path of this file")),
     ...revealAction(path),
     action(
       `$(terminal) ${l10n.t("Open a terminal in this folder")}`,
@@ -93,10 +93,13 @@ export function folderActions(path: Path, hint: string): FileItem[] {
   }
   items.push(
     action(
-      `$(clippy) ${l10n.t("Copy the path of this folder")}`,
+      `$(clippy) ${l10n.t("Copy the absolute path of this folder")}`,
       Action.CopyPath,
     ),
-    ...relativePathAction(path),
+    ...relativePathAction(
+      path,
+      l10n.t("Copy the relative path of this folder"),
+    ),
     ...revealAction(path),
     action(
       `$(terminal) ${l10n.t("Open a terminal in this folder")}`,
@@ -147,15 +150,10 @@ export function dotActions(items: FileItem[], name: string): FileItem[] {
 }
 
 /** Only for what is inside a folder of the workspace. */
-function relativePathAction(path: Path): FileItem[] {
+function relativePathAction(path: Path, label: string): FileItem[] {
   const root = vscode.workspace.getWorkspaceFolder(path.uri);
   return root && !new Path(root.uri).equals(path)
-    ? [
-        action(
-          `$(clippy) ${l10n.t("Copy the relative path")}`,
-          Action.CopyRelativePath,
-        ),
-      ]
+    ? [action(`$(clippy) ${label}`, Action.CopyRelativePath)]
     : [];
 }
 
