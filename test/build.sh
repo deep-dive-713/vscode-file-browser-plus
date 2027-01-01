@@ -20,6 +20,7 @@ exports._vscode = vscode;
 exports._perm = require("./permissions");
 exports._keys = require("./keys");
 JS
+printf '\nexports._measured = () => measured && measured.name;\n' >> "$DEV/out/columns.js"
 printf '\nexports.askAndChmod = askAndChmod; exports.confirmChmod = confirmChmod;\n' >> "$DEV/out/permissions.js"
 
 # The folder that the older suites list. Empty folders can't be kept in Git, so it is made here.

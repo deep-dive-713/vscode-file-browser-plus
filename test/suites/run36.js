@@ -53,7 +53,13 @@ exports.run = async () => {
         ck('actions', labels()[0] === 'このフォルダーを開く' && labels().every((t) => /[ぁ-んァ-ヶ一-龠]/.test(t)), labels()); await shot('actions');
         ck('a keyword for each action', b.items.every((i) => i.description), b.items.filter((i) => !i.description).map((i) => i.label));
         const edges = await dom(`[...document.querySelectorAll('.quick-input-list .monaco-list-row .label-description')].map(d => { const t = document.createTreeWalker(d, 4).nextNode(), g = document.createRange(), i = t.data.search(/\\S/); g.setStart(t, i); g.setEnd(t, i + 1); return g.getBoundingClientRect().left; })`);
-        ck('keywords aligned', edges.length > 5 && Math.max(...edges) - Math.min(...edges) < 2, edges);
+        const aligned = edges.length > 5 && Math.max(...edges) - Math.min(...edges) < 2;
+        // Where it is off: each character of the labels as drawn and as measured, in pixels.
+        const drawn = aligned ? [] : await dom(`[...document.querySelectorAll('.quick-input-list .monaco-list-row .label-name')].map(d => { const w = document.createTreeWalker(d, 4), chars = []; for (let t; (t = w.nextNode()); ) [...t.data].forEach((c, i) => { const g = document.createRange(); g.setStart(t, i); g.setEnd(t, i + 1); chars.push([c, +g.getBoundingClientRect().width.toFixed(2)]); }); return chars; })`);
+        const measured = require.cache[Object.keys(require.cache).find((k) => /out.columns\.js$/.test(k) && /file-browser-plus/.test(k))].exports._measured();
+        const px = (n) => n === undefined ? n : +(n * 0.013).toFixed(2);
+        const compared = drawn.map((chars) => chars.map(([c, w], i) => [c, w, px(measured?.chars.get(c.codePointAt(0))), px(measured?.pairs.get(chars[i - 1]?.[0] + c))].join(' ')).join('|'));
+        ck('keywords aligned', aligned, [edges, `${measured?.pairs.size} pairs`, ...compared.slice(0, 6)]);
         // Typed as the user does.
         const type = async (text) => { b.current.value = ''; await sleep(200); await send('Input.insertText', { text }); await sleep(600); return rows(); };
         r = await type('move'); ck('found by the keyword', r.length === 1 && r[0] === 'このフォルダーを移動… move', r);

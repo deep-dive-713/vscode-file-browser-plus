@@ -159,16 +159,28 @@ function measure(size) {
     const box = document.createElement("div");
     box.style.fontFamily = family;
     box.style.fontSize = size + "px";
-    const spans = codes.map((code) => {
+    const show = (text) => {
         const span = document.createElement("span");
         span.style.display = "inline-block";
-        span.textContent = String.fromCodePoint(code);
+        span.textContent = text;
         box.append(span);
         return span;
-    });
+    };
+    const spans = codes.map((code) => show(String.fromCodePoint(code)));
+    // Not in the canvas, which may not move kana closer together as the list does.
+    const shownPairs = translated.map((pair) => [pair, [pair, ...pair].map(show)]);
     document.body.append(box);
     const inThousandths = (pixels) => Math.round((pixels / size) * 1000);
     const chars = spans.map((span) => inThousandths(span.getBoundingClientRect().width));
+    const pairs = {};
+    for (const [pair, shown] of shownPairs) {
+        const [both, a, b] = shown.map((span) => span.getBoundingClientRect().width);
+        const difference = inThousandths(both - a - b);
+        // Smaller ones come from rounding.
+        if (Math.abs(difference) > 3) {
+            pairs[pair] = difference;
+        }
+    }
     box.remove();
 
     const context = document.createElement("canvas").getContext("2d");
@@ -176,7 +188,6 @@ function measure(size) {
     const width = (text) => context.measureText(text).width;
     const ascii = codes.filter((code) => code < 0x7f).map((code) => String.fromCharCode(code));
     const alone = ascii.map(width);
-    const pairs = {};
     ascii.forEach((a, i) =>
         ascii.forEach((b, j) => {
             const difference = inThousandths(width(a + b) - alone[i] - alone[j]);
@@ -185,13 +196,6 @@ function measure(size) {
             }
         }),
     );
-    for (const pair of translated) {
-        const [a, b] = pair;
-        const difference = inThousandths(width(pair) - width(a) - width(b));
-        if (difference !== 0) {
-            pairs[pair] = difference;
-        }
-    }
     return { chars, pairs };
 }
 document.fonts.ready.then(() => {
