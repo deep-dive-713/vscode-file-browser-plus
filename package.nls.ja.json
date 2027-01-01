@@ -1,5 +1,4 @@
 {
-  "description": "キーボードで操作するファイル選択画面。dired のような詳しい表示 (権限、サイズ、リンク先) と、chmod、フォルダーの作成、フォルダーのサイズの計算ができます。bodil.file-browser からの派生です。",
   "settings.removeIgnoredFiles": "`#file-browser-plus.hideIgnoredFiles#` か `#file-browser-plus.hideDotfiles#` で隠すファイルを、入力した文字に合うときも表示しません。",
   "settings.hideDotfiles": "名前で絞り込むとき、合わないドットファイル (名前が `.` で始まるファイル) を隠します。",
   "settings.hideIgnoredFiles": "名前で絞り込むとき、`.gitignore` のような除外ファイルに書かれたもののうち、合わないものを隠します。除外ファイルは `#file-browser-plus.ignoreFileTypes#` で決めます。",

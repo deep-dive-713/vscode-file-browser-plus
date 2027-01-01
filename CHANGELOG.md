@@ -20,8 +20,8 @@ First release as File Browser Plus, a fork of `bodil.file-browser` 0.2.11.
     items checked from a list. Before a recursive change, the number of items is shown.
   - Create a new folder or a new file in the listed folder (title bar button, command, actions).
     To create a folder, you can also type its name.
-  - Save a new, unsaved file in a folder chosen from the list (`Ctrl + Shift + S`, or a button in
-    the editor).
+  - Save a new, unsaved file in a folder chosen from the list, with a button in the editor or a key of
+    your choice.
   - More actions: open with another editor, compare with another file, copy the absolute or
     relative path, open a terminal, show in the file manager of the system, add a folder to the
     workspace.

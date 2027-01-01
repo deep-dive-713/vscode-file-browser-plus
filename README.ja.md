@@ -70,7 +70,15 @@ Emacsに慣れた方は、キーを`ctrl+x ctrl+f`にしてもよいでしょう
 
 削除したものはごみ箱に入ります。SSHの接続先など、ごみ箱がないところでは、完全に削除する前に確認が出ます。ファイルの名前を変えたり移動したりすると、開いているエディターも新しい場所のファイルに切り替わります。ただし、別のディスクへ移動したときは切り替わりません。
 
-まだ保存していない新しいファイルで`Ctrl + Shift + S`(macOSでは`Cmd + Shift + S`)を押すと、「名前を付けて保存」の画面の代わりに、一覧から保存先のフォルダーを選べます。エディターの右上にもボタンがあります。
+まだ保存していない新しいファイルは、一覧から保存先のフォルダーを選んで保存できます。エディターの右上のボタンをクリックするか、「File Browser Plus: 新しいファイルを保存…」を実行します。「名前を付けて保存」の画面の代わりに`Ctrl + Shift + S`で使いたいときは、`keybindings.json`に次の内容を足します(macOSでは`cmd+shift+s`)。
+
+```json
+{
+  "key": "ctrl+shift+s",
+  "command": "file-browser-plus.saveNewFile",
+  "when": "editorTextFocus && resourceScheme == untitled && !notebookType"
+}
+```
 
 ### 権限を変える
 

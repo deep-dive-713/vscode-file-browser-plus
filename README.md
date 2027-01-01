@@ -97,9 +97,17 @@ Deleted items go to the trash. Where there is none, such as over SSH, you are as
 is deleted permanently. Open editors follow files that you rename or move, except when a move goes
 to another disk.
 
-`Ctrl + Shift + S` (`Cmd + Shift + S` on macOS) in a new, unsaved file lets you choose its folder
-from the list, instead of in the "Save As" dialog. There is also a button at the top right of the
-editor.
+To choose the folder of a new, unsaved file from the list, click the button at the top right of the
+editor or run "File Browser Plus: Save New File…". To do this with `Ctrl + Shift + S`, in place of
+the "Save As" dialog, add this to your `keybindings.json` (on macOS, with `cmd+shift+s`):
+
+```json
+{
+  "key": "ctrl+shift+s",
+  "command": "file-browser-plus.saveNewFile",
+  "when": "editorTextFocus && resourceScheme == untitled && !notebookType"
+}
+```
 
 ### Change permissions
 
