@@ -1,5 +1,4 @@
 {
-  "description": "A keyboard driven file open dialog with dired-like details: permissions, sizes, link targets, chmod, new folders and folder sizes. Fork of bodil.file-browser.",
   "settings.removeIgnoredFiles": "Never show or match files that are hidden when matching by either `#file-browser-plus.hideIgnoredFiles#` or `#file-browser-plus.hideDotfiles#`.",
   "settings.hideDotfiles": "When filtering by name, hide unmatched dotfiles (files whose names start with `.`).",
   "settings.hideIgnoredFiles": "When filtering by name, hide unmatched files according to rules in `.gitignore` style files, as defined in `#file-browser-plus.ignoreFileTypes#`.",

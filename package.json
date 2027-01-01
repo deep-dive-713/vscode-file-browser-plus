@@ -2,7 +2,7 @@
   "name": "file-browser-plus",
   "publisher": "deep-dive-713",
   "displayName": "File Browser Plus",
-  "description": "%description%",
+  "description": "A keyboard driven file open dialog with dired-like details: permissions, sizes, link targets, chmod, new folders and folder sizes. Fork of bodil.file-browser.",
   "version": "0.3.0",
   "license": "LGPL-3.0+",
   "author": {
