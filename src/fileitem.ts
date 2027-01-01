@@ -204,6 +204,9 @@ function cells(item: FileItem, date: (time: number) => string): string[] {
       : "",
     owned ? ownerName("passwd", d.uid!) : "",
     owned ? ownerName("group", d.gid!) : "",
+    config(ConfigItem.ShowModified) && d?.modified !== undefined
+      ? date(d.modified)
+      : "",
     item.folderSize?.size ||
       (config(ConfigItem.ShowSize) &&
       d &&
@@ -211,14 +214,11 @@ function cells(item: FileItem, date: (time: number) => string): string[] {
       d.size !== undefined
         ? sizeString(d.size)
         : ""),
-    config(ConfigItem.ShowModified) && d?.modified !== undefined
-      ? date(d.modified)
-      : "",
     notes.filter((note) => note).join("  "),
   ];
 }
 
-const SIZE_COLUMN = 3;
+const SIZE_COLUMN = 4;
 
 /** Without a description, VS Code shows the whole path of an item that has a `resourceUri`. */
 const NO_DESCRIPTION = " ";

@@ -35,7 +35,7 @@ First release as File Browser Plus, a fork of `bodil.file-browser` 0.2.11.
   - Open a file at a line with `name:line` or `name:line:column`.
   - `.` and `..` are listed, for the listed folder and its parent.
 - Details:
-  - Permissions, owner, group, size, date and symbolic link target next to each entry, in columns.
+  - Permissions, owner, group, date, size and symbolic link target next to each entry, in columns.
     The command `file-browser-plus.measureFont` lines them up again after changing the font.
   - Choose the date format with `Ctrl + D`.
   - Sort by name, date or size with `Ctrl + S`.

@@ -64,7 +64,7 @@ the settings.
 
 ### See details
 
-- Permissions (`drwxr-xr-x`), owner, group, size (`4.0K`), date and link target are shown in
+- Permissions (`drwxr-xr-x`), owner, group, date, size (`4.0K`) and link target are shown in
   columns. Each can be turned off. Permissions, owner and group are not shown on Windows. An owner
   or group is shown as a number where its name can't be looked up.
 - Files have the icons of your file icon theme in VS Code 1.108 or later.
