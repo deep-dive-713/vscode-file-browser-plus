@@ -5,6 +5,10 @@ import { pauseRecent } from "./recent";
 
 /** Larger files take a while to open. */
 const MAX_SIZE = 5 * 1024 * 1024;
+/** Photos are often larger than text files, and open faster. */
+const MAX_IMAGE_SIZE = 30 * 1024 * 1024;
+/** What VS Code shows as an image. Some versions open SVG files as text, and so does the preview. */
+const IMAGE = /\.(jpe?g|jpe|png|bmp|gif|ico|webp|avif|svg)$/i;
 /** Don't open each file that is passed while an arrow key is held down. */
 const DELAY = 150;
 
@@ -22,6 +26,15 @@ export function togglePreview() {
 function uriOf(tab: vscode.Tab): string | undefined {
   return tab.input instanceof vscode.TabInputText
     ? tab.input.uri.toString()
+    : otherUri(tab)?.toString();
+}
+
+/** What is open in the tab when it is in no text editor, such as an image. */
+function otherUri(tab: vscode.Tab | undefined): Uri | undefined {
+  const input = tab?.input;
+  return input instanceof vscode.TabInputCustom ||
+    input instanceof vscode.TabInputNotebook
+    ? input.uri
     : undefined;
 }
 
@@ -33,6 +46,9 @@ export class Preview {
   /** What was shown before the first preview. */
   private before?: {
     editor?: vscode.TextEditor;
+    /** Shown instead of `editor`, which may be one in another group then. */
+    other?: Uri;
+    column?: vscode.ViewColumn;
     isPreview: boolean;
   };
   /** The tab opened for the last preview. Undefined when the file already had a tab. */
@@ -61,31 +77,43 @@ export class Preview {
     isStale: () => boolean,
   ) {
     try {
-      if (isStale() || (await vscode.workspace.fs.stat(uri)).size > MAX_SIZE) {
+      // A line found in an SVG file is in its text.
+      const isImage = !position && IMAGE.test(uri.path);
+      const maxSize = isImage ? MAX_IMAGE_SIZE : MAX_SIZE;
+      if (isStale() || (await vscode.workspace.fs.stat(uri)).size > maxSize) {
         return;
       }
-      const document = await vscode.workspace.openTextDocument(uri);
+      const document = isImage
+        ? undefined
+        : await vscode.workspace.openTextDocument(uri);
       if (isStale()) {
         return;
       }
       if (!this.before) {
+        const { activeTab, viewColumn } =
+          vscode.window.tabGroups.activeTabGroup;
         this.before = {
           editor: vscode.window.activeTextEditor,
-          isPreview:
-            !!vscode.window.tabGroups.activeTabGroup.activeTab?.isPreview,
+          other: otherUri(activeTab),
+          column: viewColumn,
+          isPreview: !!activeTab?.isPreview,
         };
         pauseRecent(true);
       }
       const selection = position && new vscode.Range(position, position);
       const group = vscode.window.tabGroups.activeTabGroup;
-      const name = document.uri.toString();
+      const name = (document?.uri ?? uri).toString();
       const last = this.shown;
       const hadTab = group.tabs.some((tab) => uriOf(tab) === name);
-      await vscode.window.showTextDocument(document, {
-        preserveFocus: true,
-        preview: true,
-        selection,
-      });
+      const options = { preserveFocus: true, preview: true };
+      if (document) {
+        await vscode.window.showTextDocument(document, {
+          ...options,
+          selection,
+        });
+      } else {
+        await vscode.commands.executeCommand("vscode.open", uri, options);
+      }
       if (last?.uri === name && last.column === group.viewColumn) {
         return;
       }
@@ -144,11 +172,17 @@ export class Preview {
   }
 
   private async restore(
-    { editor, isPreview }: NonNullable<Preview["before"]>,
+    { editor, other, column, isPreview }: NonNullable<Preview["before"]>,
     preserveFocus: boolean,
   ) {
     await this.closeShown(undefined, preserveFocus);
-    if (editor) {
+    if (other) {
+      await vscode.commands.executeCommand("vscode.open", other, {
+        viewColumn: column,
+        preview: isPreview,
+        preserveFocus,
+      });
+    } else if (editor) {
       await vscode.window.showTextDocument(editor.document.uri, {
         viewColumn: editor.viewColumn,
         selection: editor.selection,

@@ -3,7 +3,7 @@
 # FBP_CODE: the VS Code program. FBP_WORK and FBP_RUNS: where to write (see common.sh).
 # FBP_NO_BUILD=1: use the last build, for running two of these at the same time.
 . "$(dirname "$0")/common.sh"
-ALL="2 4 12 20A 20B 21 23 25 26 27 28 29 30 31 32 33 34 35 36"
+ALL="2 4 12 20A 20B 21 23 25 26 27 28 29 30 31 32 33 34 35 36 37"
 [ -n "${FBP_NO_BUILD:-}" ] || bash "$ROOT/test/build.sh" >/dev/null || exit 1
 failed=0
 for suite in ${@:-$ALL}; do

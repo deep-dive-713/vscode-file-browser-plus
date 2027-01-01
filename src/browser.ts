@@ -1136,8 +1136,8 @@ export class FileBrowser {
   }
 
   /**
-   * `items`, followed by matching places and "open as new file" when the typed text is not the
-   * name of an item.
+   * `items`, followed by matching places, "open as new file" and "create a new folder" when the
+   * typed text is not the name of an item.
    */
   private itemsFor(value: string): FileItem[] {
     if (this.search === "names") {
@@ -1164,6 +1164,15 @@ export class FileBrowser {
       alwaysShow: true,
       action: this.saving ? Action.SaveHere : Action.NewFile,
     };
+    const newFolderItem = {
+      label: `$(new-folder) ${value}`,
+      name: value,
+      description: l10n.t("Create a new folder"),
+      alwaysShow: true,
+      action: Action.NewTypedFolder,
+    };
+    // `a.ts:12` means a line in a file.
+    const canBeFolder = !this.choosing && !splitLine(value);
     const placeItems = [...places()]
       .filter(([name]) => name.startsWith(value))
       .map(([name, path]) => ({
@@ -1178,6 +1187,7 @@ export class FileBrowser {
       ...this.items,
       ...placeItems,
       ...(this.transfer || this.comparing ? [] : [newItem]),
+      ...(canBeFolder ? [newFolderItem] : []),
     ];
   }
 
@@ -1231,10 +1241,18 @@ export class FileBrowser {
         alwaysShow: true,
         action: this.saving ? Action.SaveHere : Action.NewFile,
       };
+      const typedFolderItem = {
+        label: `$(new-folder) ${l10n.t("Create a new folder with the typed name")}`,
+        name: "",
+        typed: true,
+        alwaysShow: true,
+        action: Action.NewTypedFolder,
+      };
       const extra = this.transfer || this.comparing ? [] : [typedItem];
+      const extraFolder = this.choosing ? [] : [typedFolderItem];
       this.fixedList = {
         items: this.items,
-        shown: [...this.items, ...placeItems, ...extra],
+        shown: [...this.items, ...placeItems, ...extra, ...extraFolder],
       };
     }
     return this.fixedList.shown;
@@ -1834,6 +1852,35 @@ export class FileBrowser {
     await this.update();
   }
 
+  /** Create the folder that was typed, and select it in the folder that it is in. */
+  private async newTypedFolder(typed: string) {
+    const name = typed.trim();
+    if (!name) {
+      await this.newFolder();
+      return;
+    }
+    const path = this.typedPath(name);
+    try {
+      if (await statIfExists(path.uri)) {
+        await this.goTo(path);
+        return;
+      }
+      await vscode.workspace.fs.createDirectory(path.uri);
+    } catch (error) {
+      vscode.window.showErrorMessage(
+        `${l10n.t('Failed to create folder "{0}"', name)}: ${errorMessage(error)}`,
+      );
+      return;
+    }
+    const folder = path.parent();
+    if (!folder.equals(this.path)) {
+      this.rememberSelection();
+      this.path = folder;
+    }
+    this.file = Some(OSPath.posix.basename(path.uri.path));
+    await this.update();
+  }
+
   /** Ask for a name and open it as a new file in the listed folder. */
   async newFile() {
     const dir = this.folderPath();
@@ -2206,6 +2253,10 @@ export class FileBrowser {
         } else {
           await this.newFile();
         }
+        break;
+      }
+      case Action.NewTypedFolder: {
+        await this.newTypedFolder(item.typed ? this.current.value : item.name);
         break;
       }
       case Action.NewFolderHere: {

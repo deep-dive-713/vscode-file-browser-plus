@@ -19,6 +19,7 @@ First release as File Browser Plus, a fork of `bodil.file-browser` 0.2.11.
   - Change permissions (`chmod`) from the actions. For a folder: only the folder, recursively, or
     items checked from a list. Before a recursive change, the number of items is shown.
   - Create a new folder or a new file in the listed folder (title bar button, command, actions).
+    To create a folder, you can also type its name.
   - Save a new, unsaved file in a folder chosen from the list (`Ctrl + Shift + S`, or a button in
     the editor).
   - More actions: open with another editor, compare with another file, copy the absolute or
@@ -46,7 +47,7 @@ First release as File Browser Plus, a fork of `bodil.file-browser` 0.2.11.
   - Open it with an icon in the Explorer, or with a key of your choice. The README shows how to use
     `Ctrl + O`.
   - List all keys with `Ctrl + H`. There are buttons for the mouse, too.
-  - Preview the selected file with `Ctrl + P`. This is off by default.
+  - Preview the selected text file or image with `Ctrl + P`. This is off by default.
   - Hide or show dotfiles with `Ctrl + I`.
   - The list is updated when something in the folder changes.
 - Texts in Japanese, when that is the display language of VS Code. The README is in Japanese, too.

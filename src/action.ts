@@ -28,6 +28,7 @@ export enum Action {
   GoToPlace,
   CurrentFolder,
   ParentFolder,
+  NewTypedFolder,
 }
 
 export function action(label: string, action: Action, name: string = "") {

@@ -42,8 +42,9 @@ columns line up. Run "File Browser Plus: Line Up Columns Again" after you change
 - **Type a path.** `~/` is your home folder and `../` the parent folder. You can also type or paste
   an absolute path, including other drives and `\\server\share\` on Windows.
 - **Open at a line.** Type `name:line` or `name:line:column`, as error messages show it.
-- **Create files and folders.** Type a new name and choose "Open as new file". A new name ending
-  with `/` offers to create that folder. There is a button for new folders, too.
+- **Create files and folders.** Type a new name and choose "Open as new file" or "Create a new
+  folder". A new name ending with `/` offers to create that folder and goes into it. There is a
+  button for new folders, too.
 - **Go back and forward** between the folders you visited, like in a web browser.
 - **Bookmarks.** Bookmark a file or folder from its actions. Open it with `Ctrl + B`, or by typing
   its name and a `/`. `@/` is your workspace folder from the start. `Ctrl + B` also lists recent
@@ -70,7 +71,8 @@ the settings.
 - `Ctrl + S` sorts by name, newest or largest. Names with numbers are in natural order (`Example_2`
   comes before `Example_10`).
 - `Ctrl + D` changes the date format, with examples to choose from, or your own.
-- `Ctrl + P` previews the selected text file in the editor while you move through the list.
+- `Ctrl + P` previews the selected text file or image in the editor while you move through the
+  list.
 - `Ctrl + I` hides or shows dotfiles.
 - `Ctrl + U` adds up the size of the selected folder in the background. On `.`, it does so for every
   folder in the list. The sizes are kept until you close the list, and are used for sorting.
