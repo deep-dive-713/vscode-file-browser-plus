@@ -26,11 +26,18 @@ for suite in ${@:-$ALL}; do
     printf '{"ja":{"hash":"test","extensions":[{"extensionIdentifier":{"id":"test.language-pack-ja"},"version":"1.0.0"}],"translations":{"vscode":"%s"},"label":"ja"}}' \
       "$(native "$ROOT/test/language-pack.json")" > "$ud/languagepacks.json"
   fi
-  # No key opens the list by default. This is the example of the README.
-  if [ "$suite" = 12 ]; then
+  # The extension leaves these keys to VS Code. The settings are the examples of the README.
+  case $suite in
+    12) keys='"ctrl+o" "cmd+o"' rest='"command": "file-browser-plus.open"' ;;
+    20A | 20B)
+      keys='"ctrl+shift+s" "cmd+shift+s"'
+      rest='"command": "file-browser-plus.saveNewFile", "when": "editorTextFocus && resourceScheme == untitled && !notebookType"'
+      ;;
+    *) keys= ;;
+  esac
+  if [ -n "$keys" ]; then
     mkdir -p "$ud/User"
-    command='"command": "file-browser-plus.open"'
-    echo "[{ \"key\": \"ctrl+o\", $command }, { \"key\": \"cmd+o\", $command }]" > "$ud/User/keybindings.json"
+    printf '[{ "key": %s, %s }, { "key": %s, %s }]\n' "${keys% *}" "$rest" "${keys#* }" "$rest" > "$ud/User/keybindings.json"
   fi
   # Suite 38 is about where the list starts. The others expect it in the folder of the editor.
   if [ "$suite" != 38 ]; then
