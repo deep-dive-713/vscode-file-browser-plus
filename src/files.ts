@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
-import { FileStat, FileType, Uri } from "vscode";
-import { countItems } from "./marks";
+import { FileStat, FileType, l10n, Uri } from "vscode";
+import { countItems } from "./counts";
 
 export const isFolder = (stat: FileStat | undefined): boolean =>
   !!stat && (stat.type & FileType.Directory) !== 0;
@@ -31,7 +31,7 @@ export function errorMessage(error: unknown): string {
 
 /** Move to the trash. Where there is none, such as over SSH, ask before deleting for good. */
 export async function deleteItems(
-  items: { uri: Uri; what: string; recursive: boolean }[],
+  items: { uri: Uri; name: string; recursive: boolean }[],
 ) {
   const left: typeof items = [];
   let reason = "";
@@ -45,14 +45,24 @@ export async function deleteItems(
     }
   }
   if (left.length > 0) {
-    const what =
-      left.length === 1 ? `the ${left[0].what}` : countItems(left.length);
-    const them = left.length === 1 ? "it" : "them";
-    const forever = `$(warning) Delete ${what} permanently`;
+    const [{ name, recursive }] = left;
+    const isOne = left.length === 1;
+    const deleteThem = !isOne
+      ? l10n.t("Delete {0} permanently", countItems(left.length))
+      : recursive
+        ? l10n.t('Delete the folder "{0}" permanently', name)
+        : l10n.t('Delete the file "{0}" permanently', name);
+    const forever = `$(warning) ${deleteThem}`;
     const result = await vscode.window.showQuickPick(
-      ["$(close) Cancel", forever],
+      [`$(close) ${l10n.t("Cancel")}`, forever],
       {
-        title: `Can't move ${them} to the trash. Delete ${them} permanently? This can't be undone.`,
+        title: isOne
+          ? l10n.t(
+              "Can't move it to the trash. Delete it permanently? This can't be undone.",
+            )
+          : l10n.t(
+              "Can't move them to the trash. Delete them permanently? This can't be undone.",
+            ),
         placeHolder: reason,
       },
     );
@@ -60,12 +70,22 @@ export async function deleteItems(
       return;
     }
   }
-  for (const { uri, what, recursive } of left) {
+  for (const { uri, name, recursive } of left) {
     try {
       await vscode.workspace.fs.delete(uri, { recursive, useTrash: false });
     } catch (error) {
       vscode.window.showErrorMessage(
-        `Failed to delete ${what}: ${errorMessage(error)}`,
+        recursive
+          ? l10n.t(
+              'Failed to delete folder "{0}": {1}',
+              name,
+              errorMessage(error),
+            )
+          : l10n.t(
+              'Failed to delete file "{0}": {1}',
+              name,
+              errorMessage(error),
+            ),
       );
     }
   }

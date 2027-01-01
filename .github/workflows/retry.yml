@@ -1,0 +1,32 @@
+name: Retry
+
+# GitHub is sometimes short of Macs, and gives up on jobs that never started. This starts them again.
+# It works only from the default branch, as all workflows that run after another one do.
+on:
+  workflow_run:
+    workflows: [Test]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    # Three retries at most. A run that a newer push or a person stopped is "cancelled", not "failure".
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      # A job without a runner never started. If any other job failed, a test did: leave that to a person.
+      - run: |
+          failed=$(gh api "$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
+                   | (.conclusion == "cancelled" and (.runner_id // 0) == 0)]
+                  | if length > 0 and all then "unstarted" else "tests" end')
+          echo "Failed: $failed"
+          if [ "$failed" = unstarted ]; then
+            gh api -X POST "$RUN/rerun-failed-jobs"
+          fi

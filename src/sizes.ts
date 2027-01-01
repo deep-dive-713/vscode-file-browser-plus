@@ -1,8 +1,9 @@
 import * as OSPath from "path";
 import * as vscode from "vscode";
-import { FileType } from "vscode";
+import { FileType, l10n } from "vscode";
 import { config, ConfigItem } from "./config";
-import { fileRecordCompare } from "./fileitem";
+import { countFiles, countFilesSoFar, countUnreadable } from "./counts";
+import { fileRecordCompare, FolderSizeText } from "./fileitem";
 import { errorMessage } from "./files";
 import { Path } from "./path";
 import {
@@ -13,20 +14,21 @@ import {
   SubfolderSize,
 } from "./stat";
 
-/** For example `Σ ≥ 1.2G (3,456+ files, stopped after 10s)`. */
-function sizeText(size: FolderSize, timeNote: string): string {
+/** For example `Σ ≥ 1.2G` and `(3,456+ files, stopped after 10s)`. */
+function sizeText(size: FolderSize, timeNote: string): FolderSizeText {
   const { bytes, files, unreadable, timedOut } = size;
-  const notes = [
-    `${files.toLocaleString("en-US")}${timedOut ? "+" : ""} file${files === 1 && !timedOut ? "" : "s"}`,
-  ];
+  const notes = [timedOut ? countFilesSoFar(files) : countFiles(files)];
   if (unreadable > 0) {
-    notes.push(`${unreadable.toLocaleString("en-US")} unreadable`);
+    notes.push(countUnreadable(unreadable));
   }
   if (timedOut) {
     notes.push(timeNote);
   }
   const atLeast = timedOut || unreadable > 0 ? "≥ " : "";
-  return `Σ ${atLeast}${sizeString(bytes)} (${notes.join(", ")})`;
+  return {
+    size: `Σ ${atLeast}${sizeString(bytes)}`,
+    note: `(${notes.join(", ")})`,
+  };
 }
 
 /** What is known of the size of a folder. */
@@ -37,9 +39,12 @@ type ShownSize =
   | { size: FolderSize; note: string };
 
 /** Only made for those that are shown, as formatting numbers is slow. */
-function shownText(shown: ShownSize | undefined): string | undefined {
+function shownText(shown: ShownSize | undefined): FolderSizeText | undefined {
   return (
-    shown && ("size" in shown ? sizeText(shown.size, shown.note) : shown.text)
+    shown &&
+    ("size" in shown
+      ? sizeText(shown.size, shown.note)
+      : { size: "", note: shown.text })
   );
 }
 
@@ -59,8 +64,14 @@ class FolderSizes {
   }
 
   /** What to show for the folder at `path`, if anything. */
-  text(path: string): string | undefined {
+  text(path: string): FolderSizeText | undefined {
     return shownText(this.sizes.get(path));
+  }
+
+  /** Whether the size of the folder at `path` is known in full. */
+  private isComplete(path: string): boolean {
+    const shown = this.sizes.get(path);
+    return !!shown && "size" in shown && !shown.size.timedOut;
   }
 
   /** The calculated size of the folder at `path`, if there is one. */
@@ -82,7 +93,7 @@ class FolderSizes {
     size: FolderSize & { subfolders: SubfolderSize[] },
     limitSeconds: number,
   ) {
-    const note = `stopped after ${limitSeconds}s`;
+    const note = l10n.t("stopped after {0}s", limitSeconds);
     const add = (path: string, size: FolderSize) =>
       this.sizes.set(path, { size, note });
     add(folder, size);
@@ -97,7 +108,9 @@ class FolderSizes {
       free -= atDepth[++maxDepth];
     }
     for (const subfolder of size.subfolders) {
-      if (subfolder.depth <= maxDepth) {
+      // A part of the size doesn't replace all of it, calculated before.
+      const isWorse = subfolder.timedOut && this.isComplete(subfolder.path);
+      if (subfolder.depth <= maxDepth && !isWorse) {
         add(subfolder.path, subfolder);
       }
     }
@@ -109,8 +122,9 @@ interface SizeList {
   /** Whether the list is open and shows `folder`, or the actions of an item in it. */
   isAt: (folder: Path) => boolean;
   /**
-   * Show the sizes known now: that of `name` in `folder`, or without a name those of all in it
-   * and its own. `done` tells that they are final, so that the list can be sorted by them.
+   * Show the sizes known now: that of `name` in `folder`, or without a name those of all in it,
+   * its own and that of the folder above. `done` tells that they are final, so that the list can
+   * be sorted by them.
    */
   show: (folder: Path, name: string | undefined, done: boolean) => void;
 }
@@ -131,7 +145,7 @@ export class SizeCalculator {
     return this.running !== undefined;
   }
 
-  text(path: string): string | undefined {
+  text(path: string): FolderSizeText | undefined {
     return this.sizes.text(path);
   }
 
@@ -149,15 +163,17 @@ export class SizeCalculator {
     const path = name === undefined ? folder : folder.append(name);
     const job = { folder, name, path: path.fsPath };
     this.running = job;
-    this.sizes.set(job.path, { text: "$(sync~spin) calculating size…" });
+    this.sizes.set(job.path, {
+      text: `$(sync~spin) ${l10n.t("calculating size…")}`,
+    });
     const isStopped = () => this.running !== job || !this.list.isAt(folder);
     const limitSeconds = config<number>(ConfigItem.FolderSizeTimeLimit) ?? 10;
     return { job, previous, isStopped, limitSeconds };
   }
 
   /**
-   * Add up the size of `name` in `parent`. `relist` lists the folder first. Resolves to undefined
-   * when it was stopped.
+   * Add up the size of `name` in `parent`, which can be `..`. `relist` lists the folder first.
+   * Resolves to undefined when it was stopped.
    */
   async measure(
     parent: Path,
@@ -184,7 +200,8 @@ export class SizeCalculator {
     } else {
       this.sizes.remember(job.path, result, limitSeconds);
     }
-    this.list.show(folder, name, !result.cancelled);
+    // The folder above contains all that is listed, so those sizes are known now, too.
+    this.list.show(folder, name === ".." ? undefined : name, !result.cancelled);
     return result.cancelled ? undefined : result;
   }
 
@@ -223,7 +240,7 @@ export class SizeCalculator {
         size.timedOut ||= result.timedOut;
         stoppedFolders += result.timedOut ? 1 : 0;
         this.sizes.set(root, {
-          text: `$(sync~spin) Σ ${sizeString(size.bytes)} so far (${i + 1} of ${folders.length} folders)`,
+          text: `$(sync~spin) ${l10n.t("Σ {0} so far ({1} of {2} folders)", sizeString(size.bytes), i + 1, folders.length)}`,
         });
         // Not more often, as that could undo a move of the selection.
         if (Date.now() - lastShown > 700) {
@@ -235,7 +252,11 @@ export class SizeCalculator {
     } catch (error) {
       if (!isStopped()) {
         vscode.window.showErrorMessage(
-          `Can't calculate the size of "${root}": ${errorMessage(error)}`,
+          l10n.t(
+            'Can\'t calculate the size of "{0}": {1}',
+            root,
+            errorMessage(error),
+          ),
         );
       }
     }
@@ -243,7 +264,14 @@ export class SizeCalculator {
       return;
     }
     if (total && !wasStopped) {
-      const note = `${stoppedFolders} folder${stoppedFolders === 1 ? "" : "s"} stopped after ${limitSeconds}s`;
+      const note =
+        stoppedFolders === 1
+          ? l10n.t("1 folder stopped after {0}s", limitSeconds)
+          : l10n.t(
+              "{0} folders stopped after {1}s",
+              stoppedFolders,
+              limitSeconds,
+            );
       this.sizes.set(root, { size: total, note });
     } else {
       this.sizes.forget(root);

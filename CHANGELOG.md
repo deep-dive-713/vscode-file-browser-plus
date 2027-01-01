@@ -19,10 +19,11 @@ First release as File Browser Plus, a fork of `bodil.file-browser` 0.2.11.
   - Change permissions (`chmod`) from the actions. For a folder: only the folder, recursively, or
     items checked from a list. Before a recursive change, the number of items is shown.
   - Create a new folder or a new file in the listed folder (title bar button, command, actions).
-  - Save a new, unsaved file in a folder chosen from the list (`Ctrl + Shift + S`, or a button in
-    the editor).
-  - More actions: open with another editor, compare with another file, copy the full or relative
-    path, open a terminal, show in the file manager of the system, add a folder to the workspace.
+  - Save a new, unsaved file in a folder chosen from the list, with a button in the editor or a key of
+    your choice.
+  - More actions: open with another editor, compare with another file, copy the absolute or
+    relative path, open a terminal, show in the file manager of the system, add a folder to the
+    workspace.
   - Open a file to the side with a button, `Ctrl + Enter` or the `file-browser-plus.openToSide`
     command (adapted from bodil/vscode-file-browser#53).
 - Finding and going places:
@@ -34,20 +35,24 @@ First release as File Browser Plus, a fork of `bodil.file-browser` 0.2.11.
   - Open a file at a line with `name:line` or `name:line:column`.
   - `.` and `..` are listed, for the listed folder and its parent.
 - Details:
-  - Permissions, owner, group, size, date and symbolic link target next to each entry, in columns.
+  - Permissions, owner, group, date, size and symbolic link target next to each entry, in columns.
     The command `file-browser-plus.measureFont` lines them up again after changing the font.
   - Choose the date format with `Ctrl + D`.
   - Sort by name, date or size with `Ctrl + S`.
   - Calculate the size of a folder with `Ctrl + U`, in the background and with a time limit. On `.`,
-    calculate the sizes of all folders in the list.
+    calculate the sizes of all folders in the list, and on `..` that of the parent folder.
   - Show the icons of the file icon theme, in VS Code 1.108 or later.
 - The list:
-  - Open it with `Ctrl + O` (`Cmd + O` on macOS), in place of the file dialog of VS Code, or with an
-    icon in the Explorer.
+  - Open it with an icon in the Explorer, or with a key of your choice. The README shows how to use
+    `Ctrl + O`.
+  - Opened again, it starts in the folder where it was closed. The setting
+    `file-browser-plus.startIn` can also bring back the last search, or start in the folder of the
+    file in the editor.
   - List all keys with `Ctrl + H`. There are buttons for the mouse, too.
   - Preview the selected file with `Ctrl + P`. This is off by default.
   - Hide or show dotfiles with `Ctrl + I`.
   - The list is updated when something in the folder changes.
+- Texts in Japanese, when that is the display language of VS Code. The README is in Japanese, too.
 - Settings for all of this. See the README.
 
 ### CHANGED

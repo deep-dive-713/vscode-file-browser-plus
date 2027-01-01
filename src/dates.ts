@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { l10n } from "vscode";
 import { config, ConfigItem } from "./config";
 
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
@@ -39,8 +40,9 @@ const PARTS: { [part: string]: (date: Date) => string } = {
 };
 /** Quoted text, or a part. `YYYY` and `DD` are common in other tools. */
 const TOKEN = /'([^']*)'|yyyy|yy|YYYY|YY|MMM|MM|M|dd|d|DD|D|HH|H|hh|h|mm|ss|a/g;
-const PARTS_HELP =
-  "yyyy, yy, MMM, MM, M, dd, d, HH, H (24 hours), hh, h, a (AM/PM), mm (minutes), ss";
+const PARTS_HELP = l10n.t(
+  "yyyy, yy, MMM, MM, M, dd, d, HH, H (24 hours), hh, h, a (AM/PM), mm (minutes), ss",
+);
 
 const AUTO = "auto";
 
@@ -75,12 +77,12 @@ export function dateFormatter(): (time: number) => string {
 
 const PRESETS: [format: string, about: string][] = [
   ["yyyy-MM-dd HH:mm:ss", "ISO 8601"],
-  ["yyyy-MM-dd HH:mm", "ISO 8601, no seconds"],
-  ["yyyy-MM-dd-HH-mm-ss", "Hyphens only"],
-  ["yyyy/MM/dd HH:mm", "Year first, such as in Japan"],
-  ["dd/MM/yyyy HH:mm", "Day first, such as in the UK and France"],
-  ["dd.MM.yyyy HH:mm", "Day first, such as in Germany"],
-  ["MM/dd/yyyy hh:mm a", "Month first, such as in the US"],
+  ["yyyy-MM-dd HH:mm", l10n.t("ISO 8601, no seconds")],
+  ["yyyy-MM-dd-HH-mm-ss", l10n.t("Hyphens only")],
+  ["yyyy/MM/dd HH:mm", l10n.t("Year first, such as in Japan")],
+  ["dd/MM/yyyy HH:mm", l10n.t("Day first, such as in the UK and France")],
+  ["dd.MM.yyyy HH:mm", l10n.t("Day first, such as in Germany")],
+  ["MM/dd/yyyy hh:mm a", l10n.t("Month first, such as in the US")],
 ];
 
 async function save(format: string) {
@@ -109,17 +111,19 @@ export async function chooseDateFormat() {
   });
   const items = [
     item(
-      `${lsDate(now)}  or  ${lsDate(now - 2 * HALF_YEAR)}`,
+      l10n.t("{0}  or  {1}", lsDate(now), lsDate(now - 2 * HALF_YEAR)),
       AUTO,
-      "Default: the year instead of the time when older than half a year",
+      l10n.t(
+        "Default: the year instead of the time when older than half a year",
+      ),
     ),
     ...PRESETS.map(([format, about]) =>
       item(formatDate(now, format), format, `${format} · ${about}`),
     ),
     item(
-      "$(edit) Custom…",
+      `$(edit) ${l10n.t("Custom…")}`,
       undefined,
-      isPreset ? "Type your own format" : `Now: ${current}`,
+      isPreset ? l10n.t("Type your own format") : l10n.t("Now: {0}", current),
     ),
   ];
   const selected = hasParts(current)
@@ -127,10 +131,10 @@ export async function chooseDateFormat() {
       items[items.length - 1])
     : items[0];
   const picker = vscode.window.createQuickPick<(typeof items)[number]>();
-  picker.title = "Date format";
+  picker.title = l10n.t("Date format");
   picker.placeholder = config(ConfigItem.ShowModified)
-    ? "Choose how to show dates in the list"
-    : "Dates are off now. Turn on the setting showModified to see them";
+    ? l10n.t("Choose how to show dates in the list")
+    : l10n.t("Dates are off now. Turn on the setting showModified to see them");
   picker.matchOnDescription = true;
   picker.items = items;
   picker.activeItems = [selected];
@@ -153,16 +157,16 @@ export async function chooseDateFormat() {
   const format =
     chosen.format ??
     (await vscode.window.showInputBox({
-      title: "Custom date format",
-      prompt: `Parts: ${PARTS_HELP}`,
+      title: l10n.t("Custom date format"),
+      prompt: l10n.t("Parts: {0}", PARTS_HELP),
       value: hasParts(current) ? current : PRESETS[0][0],
       validateInput: (value) =>
         hasParts(value)
           ? {
-              message: `Example: ${formatDate(now, value)}`,
+              message: l10n.t("Example: {0}", formatDate(now, value)),
               severity: vscode.InputBoxValidationSeverity.Info,
             }
-          : `Use at least one of ${PARTS_HELP}`,
+          : l10n.t("Use at least one of {0}", PARTS_HELP),
     }));
   if (format !== undefined) {
     await save(format.trim());
