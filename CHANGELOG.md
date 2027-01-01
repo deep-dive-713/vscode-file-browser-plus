@@ -45,6 +45,9 @@ First release as File Browser Plus, a fork of `bodil.file-browser` 0.2.11.
 - The list:
   - Open it with an icon in the Explorer, or with a key of your choice. The README shows how to use
     `Ctrl + O`.
+  - Opened again, it starts in the folder where it was closed. The setting
+    `file-browser-plus.startIn` can also bring back the last search, or start in the folder of the
+    file in the editor.
   - List all keys with `Ctrl + H`. There are buttons for the mouse, too.
   - Preview the selected file with `Ctrl + P`. This is off by default.
   - Hide or show dotfiles with `Ctrl + I`.

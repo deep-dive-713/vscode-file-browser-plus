@@ -77,7 +77,13 @@ import {
   runTransfer,
 } from "./transfer";
 import { placeOf, splitLine, typedPath } from "./typed";
-import { history, recordVisit } from "./visits";
+import {
+  history,
+  recordVisit,
+  rememberClosed,
+  Search,
+  SearchKind,
+} from "./visits";
 
 /** The list that is open, if any. */
 export let active: Option<FileBrowser> = None;
@@ -87,8 +93,12 @@ export function setContext(state: boolean) {
 }
 
 /** Open the list. With `saving`, to choose where to save that new file. */
-export function openList(path: Path, file: Option<string>, saving?: Saving) {
-  const list = new FileBrowser(path, file, saving);
+export function openList(
+  path: Path,
+  file: Option<string>,
+  { saving, search }: { saving?: Saving; search?: Search } = {},
+) {
+  const list = new FileBrowser(path, file, saving, search);
   active = Some(list);
   setContext(true);
   return list;
@@ -128,8 +138,7 @@ export class FileBrowser {
   clearingValue: boolean = false;
   disposed: boolean = false;
   autoCompletion?: AutoCompletion;
-  /** What is searched in the subfolders: the names of files and folders, or text in files. */
-  search?: "names" | "contents";
+  search?: SearchKind;
   /** Whether `items` are those of all subfolders (or lines in their files). */
   get searching(): boolean {
     return this.search !== undefined;
@@ -168,11 +177,12 @@ export class FileBrowser {
     show: (folder, name, done) => this.showSizes(folder, name, done),
   });
 
-  /** With `saving`, the user chooses where to save that new file. */
+  /** With `saving`, the user chooses where to save that new file. `search` is done at once. */
   constructor(
     path: Path,
     file: Option<string>,
     readonly saving?: Saving,
+    search?: Search,
   ) {
     this.path = path;
     this.file = file;
@@ -204,7 +214,11 @@ export class FileBrowser {
     });
     this.current.onDidTriggerButton(this.onDidTriggerButton.bind(this));
     this.current.onDidTriggerItemButton(this.onDidTriggerItemButton.bind(this));
-    this.update().then(() => {
+    if (search) {
+      this.search = search.kind;
+      this.current.value = search.text;
+    }
+    this.update(search !== undefined).then(() => {
       this.ready = true;
       this.showHint();
     });
@@ -214,6 +228,13 @@ export class FileBrowser {
   dispose(keepPreview = false): Promise<void> {
     if (!this.inActions && !this.disposed) {
       this.rememberSelection();
+    }
+    // Choosing where to save a file is another task than the one to come back to.
+    if (!this.disposed && !this.saving) {
+      rememberClosed(
+        this.folderPath(),
+        this.search && { kind: this.search, text: this.current.value },
+      );
     }
     const restored = this.preview.end(!keepPreview);
     this.disposed = true;

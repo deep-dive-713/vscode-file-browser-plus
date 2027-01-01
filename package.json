@@ -147,6 +147,21 @@
           ],
           "default": "name"
         },
+        "file-browser-plus.startIn": {
+          "markdownDescription": "%settings.startIn%",
+          "type": "string",
+          "enum": [
+            "lastFolder",
+            "lastSearch",
+            "currentFile"
+          ],
+          "enumDescriptions": [
+            "%settings.startIn.lastFolder%",
+            "%settings.startIn.lastSearch%",
+            "%settings.startIn.currentFile%"
+          ],
+          "default": "lastFolder"
+        },
         "file-browser-plus.previewFiles": {
           "markdownDescription": "%settings.previewFiles%",
           "type": "boolean",

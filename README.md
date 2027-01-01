@@ -16,7 +16,8 @@ differs from the original.
 
 Click the folder icon at the top of the Explorer, or run "File Browser Plus: Open" from the command
 palette. The list starts in the folder of the file you are editing, or else in your workspace or home
-folder.
+folder. When you open it again, it starts in the folder where you closed it. The setting `startIn` can
+change that.
 
 - Type a part of a name and press `Enter` to open the best match. `Tab` completes the name.
 - `→` goes into a folder, and `←` goes up to its parent.
@@ -157,6 +158,14 @@ All names start with `file-browser-plus.`.
 | `sortBy`          | `"name"` | How to sort at first: `name`, `modified` or `size`                      |
 | `previewFiles`    | `false`  | Preview the selected file from the start                                |
 | `recentMaxItems`  | `10`     | How many recent folders, and files, to list. `0` stops remembering them |
+
+### Where the list starts
+
+`startIn` sets where the list starts when you open it again in the same window:
+
+- `"lastFolder"` (default): in the folder where you closed it, with nothing typed.
+- `"lastSearch"`: the same, but if you were searching, the search and its text come back.
+- `"currentFile"`: in the folder of the file you are editing.
 
 ### Bookmarks, search and folder sizes
 

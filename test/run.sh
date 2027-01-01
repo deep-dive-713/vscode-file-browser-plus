@@ -3,7 +3,7 @@
 # FBP_CODE: the VS Code program. FBP_WORK and FBP_RUNS: where to write (see common.sh).
 # FBP_NO_BUILD=1: use the last build, for running two of these at the same time.
 . "$(dirname "$0")/common.sh"
-ALL="2 4 12 20A 20B 21 23 25 26 27 28 29 30 31 32 33 34 35 36"
+ALL="2 4 12 20A 20B 21 23 25 26 27 28 29 30 31 32 33 34 35 36 38"
 [ -n "${FBP_NO_BUILD:-}" ] || bash "$ROOT/test/build.sh" >/dev/null || exit 1
 failed=0
 for suite in ${@:-$ALL}; do
@@ -31,6 +31,11 @@ for suite in ${@:-$ALL}; do
     mkdir -p "$ud/User"
     command='"command": "file-browser-plus.open"'
     echo "[{ \"key\": \"ctrl+o\", $command }, { \"key\": \"cmd+o\", $command }]" > "$ud/User/keybindings.json"
+  fi
+  # Suite 38 is about where the list starts. The others expect it in the folder of the editor.
+  if [ "$suite" != 38 ]; then
+    mkdir -p "$ud/User"
+    echo '{ "file-browser-plus.startIn": "currentFile" }' > "$ud/User/settings.json"
   fi
   timeout $((200 * ${FBP_SLOW:-1})) env -u ELECTRON_RUN_AS_NODE FBP_PART=$part FBP_KEEP=1 FBP_PORT=$port \
     FBP_FX="$(native "$WORK/fx")" FBP_OUT="$(native "$out")" \

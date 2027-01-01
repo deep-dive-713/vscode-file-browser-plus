@@ -24,7 +24,7 @@ jobs:
         # Intel, as GitHub is short of the Macs behind macos-latest: jobs were cancelled unstarted.
         os: [windows-latest, ubuntu-latest, macos-15-intel]
         # In three machines, as the suites need a VS Code window each, one after another.
-        suites: [2 4 12 20A 20B 21, 23 25 26 27 28, 29 30 31 32 33 34 35 36]
+        suites: [2 4 12 20A 20B 21, 23 25 26 27 28, 29 30 31 32 33 34 35 36 38]
     defaults:
       run:
         shell: bash
