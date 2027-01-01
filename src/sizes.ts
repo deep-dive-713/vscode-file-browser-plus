@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 import { FileType, l10n } from "vscode";
 import { config, ConfigItem } from "./config";
 import { countFiles, countFilesSoFar, countUnreadable } from "./counts";
-import { fileRecordCompare } from "./fileitem";
+import { fileRecordCompare, FolderSizeText } from "./fileitem";
 import { errorMessage } from "./files";
 import { Path } from "./path";
 import {
@@ -14,8 +14,8 @@ import {
   SubfolderSize,
 } from "./stat";
 
-/** For example `Σ ≥ 1.2G (3,456+ files, stopped after 10s)`. */
-function sizeText(size: FolderSize, timeNote: string): string {
+/** For example `Σ ≥ 1.2G` and `(3,456+ files, stopped after 10s)`. */
+function sizeText(size: FolderSize, timeNote: string): FolderSizeText {
   const { bytes, files, unreadable, timedOut } = size;
   const notes = [timedOut ? countFilesSoFar(files) : countFiles(files)];
   if (unreadable > 0) {
@@ -25,7 +25,10 @@ function sizeText(size: FolderSize, timeNote: string): string {
     notes.push(timeNote);
   }
   const atLeast = timedOut || unreadable > 0 ? "≥ " : "";
-  return `Σ ${atLeast}${sizeString(bytes)} (${notes.join(", ")})`;
+  return {
+    size: `Σ ${atLeast}${sizeString(bytes)}`,
+    note: `(${notes.join(", ")})`,
+  };
 }
 
 /** What is known of the size of a folder. */
@@ -36,9 +39,12 @@ type ShownSize =
   | { size: FolderSize; note: string };
 
 /** Only made for those that are shown, as formatting numbers is slow. */
-function shownText(shown: ShownSize | undefined): string | undefined {
+function shownText(shown: ShownSize | undefined): FolderSizeText | undefined {
   return (
-    shown && ("size" in shown ? sizeText(shown.size, shown.note) : shown.text)
+    shown &&
+    ("size" in shown
+      ? sizeText(shown.size, shown.note)
+      : { size: "", note: shown.text })
   );
 }
 
@@ -58,8 +64,14 @@ class FolderSizes {
   }
 
   /** What to show for the folder at `path`, if anything. */
-  text(path: string): string | undefined {
+  text(path: string): FolderSizeText | undefined {
     return shownText(this.sizes.get(path));
+  }
+
+  /** Whether the size of the folder at `path` is known in full. */
+  private isComplete(path: string): boolean {
+    const shown = this.sizes.get(path);
+    return !!shown && "size" in shown && !shown.size.timedOut;
   }
 
   /** The calculated size of the folder at `path`, if there is one. */
@@ -96,7 +108,9 @@ class FolderSizes {
       free -= atDepth[++maxDepth];
     }
     for (const subfolder of size.subfolders) {
-      if (subfolder.depth <= maxDepth) {
+      // A part of the size doesn't replace all of it, calculated before.
+      const isWorse = subfolder.timedOut && this.isComplete(subfolder.path);
+      if (subfolder.depth <= maxDepth && !isWorse) {
         add(subfolder.path, subfolder);
       }
     }
@@ -108,8 +122,8 @@ interface SizeList {
   /** Whether the list is open and shows `folder`, or the actions of an item in it. */
   isAt: (folder: Path) => boolean;
   /**
-   * Show the sizes known now: that of `name` in `folder`, or without a name those of all in it
-   * and its own. `done` tells that they are final, so that the list can be sorted by them.
+   * Show the sizes known now: that of `name` in `folder`, or without a name those of all in it,
+   * its own and that of the folder above. `done` tells that they are final, so that the list can be sorted by them.
    */
   show: (folder: Path, name: string | undefined, done: boolean) => void;
 }
@@ -130,7 +144,7 @@ export class SizeCalculator {
     return this.running !== undefined;
   }
 
-  text(path: string): string | undefined {
+  text(path: string): FolderSizeText | undefined {
     return this.sizes.text(path);
   }
 
@@ -157,8 +171,8 @@ export class SizeCalculator {
   }
 
   /**
-   * Add up the size of `name` in `parent`. `relist` lists the folder first. Resolves to undefined
-   * when it was stopped.
+   * Add up the size of `name` in `parent`, which can be `..`. `relist` lists the folder first.
+   * Resolves to undefined when it was stopped.
    */
   async measure(
     parent: Path,
@@ -185,7 +199,8 @@ export class SizeCalculator {
     } else {
       this.sizes.remember(job.path, result, limitSeconds);
     }
-    this.list.show(folder, name, !result.cancelled);
+    // The folder above contains all that is listed, so those sizes are known now, too.
+    this.list.show(folder, name === ".." ? undefined : name, !result.cancelled);
     return result.cancelled ? undefined : result;
   }
 

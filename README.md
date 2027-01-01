@@ -73,7 +73,8 @@ the settings.
 - `Ctrl + P` previews the selected text file in the editor while you move through the list.
 - `Ctrl + I` hides or shows dotfiles.
 - `Ctrl + U` adds up the size of the selected folder in the background. On `.`, it does so for every
-  folder in the list. The sizes are kept until you close the list, and are used for sorting.
+  folder in the list, and on `..` it adds up the parent folder. Folder sizes appear in the
+  same column as file sizes. They are kept until you close the list, and are used for sorting.
 - The list is updated when something in the folder changes.
 
 ### Work on files and folders

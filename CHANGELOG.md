@@ -40,7 +40,7 @@ First release as File Browser Plus, a fork of `bodil.file-browser` 0.2.11.
   - Choose the date format with `Ctrl + D`.
   - Sort by name, date or size with `Ctrl + S`.
   - Calculate the size of a folder with `Ctrl + U`, in the background and with a time limit. On `.`,
-    calculate the sizes of all folders in the list.
+    calculate the sizes of all folders in the list, and on `..` that of the parent folder.
   - Show the icons of the file icon theme, in VS Code 1.108 or later.
 - The list:
   - Open it with an icon in the Explorer, or with a key of your choice. The README shows how to use

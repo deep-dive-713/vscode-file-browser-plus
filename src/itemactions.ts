@@ -130,7 +130,6 @@ export function dotActions(items: FileItem[], name: string): FileItem[] {
     Action.DeleteFile,
     Action.NewFile,
     Action.NewFolderHere,
-    ...(name === ".." ? [Action.FolderSize] : []),
   ];
   return [
     ...items.filter((item) => !without.includes(item.action!)),

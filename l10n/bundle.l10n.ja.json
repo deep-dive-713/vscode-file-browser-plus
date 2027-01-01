@@ -47,7 +47,6 @@
   "New file in {0}": "{0} に新しいファイルを作る",
   "File name": "ファイル名",
   "Enter a file name": "ファイル名を入力してください",
-  "Go to the parent folder and calculate the size of . there": "親フォルダーに移動して、そこの . のサイズを計算してください",
   "Select a folder to calculate its size": "サイズを計算するフォルダーを選択してください",
   "Only the size of folders on a disk can be calculated": "サイズを計算できるのはディスク上のフォルダーだけです",
   "Move the folder \"{0}\" to the trash": "フォルダー \"{0}\" をごみ箱に移動",

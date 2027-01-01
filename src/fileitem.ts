@@ -38,6 +38,14 @@ export const markButton: QuickInputButton = {
 
 const MARKED_ICON = new ThemeIcon("check", new ThemeColor("charts.green"));
 
+/** What to show of the size of a folder. */
+export interface FolderSizeText {
+  /** For the column of the sizes, empty while it is being calculated. */
+  size: string;
+  /** Shown after the other details: the number of files, or how far the calculation is. */
+  note: string;
+}
+
 export class FileItem implements QuickPickItem {
   name: string;
   label: string;
@@ -60,8 +68,8 @@ export class FileItem implements QuickPickItem {
   details?: EntryDetails;
   /** Shown after the details when an ignore file matches, e.g. `(in .gitignore)`. */
   ignoredLabel?: string;
-  /** Shown after the other details, e.g. a computed folder size. */
-  extraDescription?: string;
+  /** For a folder whose size was or is being calculated. */
+  folderSize?: FolderSizeText;
   /** For a folder whose size was calculated. */
   folderBytes?: number;
 
@@ -88,17 +96,22 @@ export class FileItem implements QuickPickItem {
 }
 
 /** The `.` or `..` at the top of the list, for the folder at `uri`. */
-export function dotItem(name: "." | "..", uri: Uri, size?: string): FileItem {
+export function dotItem(
+  name: "." | "..",
+  uri: Uri,
+  size?: FolderSizeText,
+): FileItem {
   const { prefix, iconPath, resourceUri } = iconOf(uri, FileType.Directory);
   const item: FileItem = {
     name,
+    plainLabel: prefix + name,
     label: prefix + name,
     iconPath,
     resourceUri,
     action: name === "." ? Action.CurrentFolder : Action.ParentFolder,
     alwaysShow: false,
     buttons: [itemActionsButton],
-    extraDescription: size,
+    folderSize: size,
   };
   describeDot(item);
   return item;
@@ -110,9 +123,11 @@ export function isDot(item: FileItem): boolean {
   );
 }
 
+/** For a `.` or `..` that has no size to show in the columns. */
 function describeDot(item: FileItem) {
+  item.label = item.plainLabel ?? item.label;
   item.description =
-    item.extraDescription ??
+    item.folderSize?.note ??
     (item.action === Action.CurrentFolder
       ? l10n.t("This folder")
       : l10n.t("Parent folder"));
@@ -183,7 +198,7 @@ function cells(item: FileItem, date: (time: number) => string): string[] {
     config(ConfigItem.ShowLinkTarget) &&
       d?.linkTarget !== undefined &&
       `→ ${d.linkTarget}`,
-    item.extraDescription,
+    item.folderSize?.note,
   ];
   return [
     !isWindows && config(ConfigItem.ShowPermissions) && d?.mode !== undefined
@@ -191,9 +206,13 @@ function cells(item: FileItem, date: (time: number) => string): string[] {
       : "",
     owned ? ownerName("passwd", d.uid!) : "",
     owned ? ownerName("group", d.gid!) : "",
-    config(ConfigItem.ShowSize) && d && !d.isDirectory && d.size !== undefined
-      ? sizeString(d.size)
-      : "",
+    item.folderSize?.size ||
+      (config(ConfigItem.ShowSize) &&
+      d &&
+      !d.isDirectory &&
+      d.size !== undefined
+        ? sizeString(d.size)
+        : ""),
     config(ConfigItem.ShowModified) && d?.modified !== undefined
       ? date(d.modified)
       : "",
@@ -208,7 +227,9 @@ const NO_DESCRIPTION = " ";
 
 /** Build the `description` of all items of a folder, with the details in columns. */
 export function updateDescriptions(items: FileItem[]) {
-  const files = items.filter((item) => item.action === undefined);
+  const hasColumns = (item: FileItem) =>
+    item.action === undefined || (isDot(item) && !!item.folderSize?.size);
+  const files = items.filter(hasColumns);
   const date = dateFormatter();
   const rows = files.map((item) => ({
     name: item.name,
@@ -217,7 +238,9 @@ export function updateDescriptions(items: FileItem[]) {
   alignColumns(rows, SIZE_COLUMN).forEach((row, i) =>
     describeInColumns(files[i], row),
   );
-  items.filter(isDot).forEach(describeDot);
+  items
+    .filter((item) => isDot(item) && !hasColumns(item))
+    .forEach(describeDot);
 }
 
 /** Whether to show the owner and the group. Windows has no such ids. */

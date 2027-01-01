@@ -541,7 +541,11 @@ export class FileBrowser {
       items.splice(
         at + (isAfterDot ? 1 : 0),
         0,
-        dotItem("..", path.parent().uri),
+        dotItem(
+          "..",
+          path.parent().uri,
+          this.sizes.text(path.parent().fsPath),
+        ),
       );
     }
     this.items = items;
@@ -1864,14 +1868,15 @@ export class FileBrowser {
 
   /**
    * Add up the size of the selected folder in the background and show it next to the
-   * folder. Stops when the browser is closed, another folder is listed, or the time limit
+   * folder. For `.`, also that of each folder in it. Stops when the browser is closed, another folder is listed, or the time limit
    * (`file-browser-plus.folderSizeTimeLimit`) passes.
    */
   async calculateFolderSize() {
     if (this.returnTo) {
+      const { name } = this.returnTo;
       this.leaveActions();
       await this.update();
-      await this.sizes.measureAll(this.path);
+      await this.measureDot(name);
       return;
     }
     const name = this.popName();
@@ -1880,20 +1885,23 @@ export class FileBrowser {
     await this.sizes.measure(this.path, name, () => this.update());
   }
 
+  /** For `..` only its total, as the folders in it are not listed here. */
+  private async measureDot(name: string) {
+    if (name === "..") {
+      await this.sizes.measure(this.path, name);
+    } else {
+      await this.sizes.measureAll(this.path);
+    }
+  }
+
   /** `calculateFolderSize()` for the item selected in the list. */
   async calculateSelectedSize() {
     if (this.inActions || this.updating || this.choosing) {
       return;
     }
     const item = this.current.activeItems[0];
-    if (item?.action === Action.ParentFolder) {
-      vscode.window.showInformationMessage(
-        l10n.t("Go to the parent folder and calculate the size of . there"),
-      );
-      return;
-    }
-    if (item?.action === Action.CurrentFolder && canUseNodeFs(this.path.uri)) {
-      await this.sizes.measureAll(this.path);
+    if (item && isDot(item) && canUseNodeFs(this.path.uri)) {
+      await this.measureDot(item.name);
       return;
     }
     if (this.marked.size > 0 && canUseNodeFs(this.path.uri)) {
@@ -1922,11 +1930,11 @@ export class FileBrowser {
     }
   }
 
-  /** Show the sizes known now of the folder `name` in `folder`, or of all in it and of itself. */
+  /** Show the sizes known now of `name` in `folder`, or of all in it, of itself and above it. */
   private showSizes(folder: Path, name: string | undefined, done: boolean) {
     const items = this.items.filter((item) =>
       name === undefined
-        ? item.action === undefined || item.name === "."
+        ? item.action === undefined || isDot(item)
         : item.name === name,
     );
     if (this.disposed || items.length === 0 || !this.listed?.equals(folder)) {
@@ -1946,7 +1954,7 @@ export class FileBrowser {
   private showFolderSize(item: FileItem, parent: Path) {
     const path =
       item.name === "." ? parent.fsPath : OSPath.join(parent.fsPath, item.name);
-    item.extraDescription = this.sizes.text(path);
+    item.folderSize = this.sizes.text(path);
     item.folderBytes = this.sizes.bytes(path);
   }
 
