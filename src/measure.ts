@@ -4,7 +4,7 @@ import { CharWidths, FontWidths, MEASURED, setCharWidths } from "./columns";
 
 const STORAGE_KEY = "charWidths";
 /** Change this when the measured characters or the way to measure them change. */
-const VERSION = 1;
+const VERSION = 2;
 const TIMEOUT_MS = 5000;
 
 interface Saved extends CharWidths {
@@ -110,6 +110,22 @@ const languageFonts: { [os: string]: { [language: string]: string } } = {
   },
 };
 
+/**
+ * The pairs of other characters than ASCII in the translated texts. Some fonts move kana closer
+ * together, too, and there are too many pairs to measure them all.
+ */
+function translatedPairs(): string[] {
+  const pairs = new Set<string>();
+  for (const text of Object.values(vscode.l10n.bundle ?? {})) {
+    for (const [first, second] of text.matchAll(
+      /[^\0-\x7f](?=([^\0-\x7f]))/gu,
+    )) {
+      pairs.add(first + second);
+    }
+  }
+  return [...pairs];
+}
+
 /** Measures at the real sizes, as some systems round the widths to whole pixels. */
 function page(): string {
   const nonce = randomBytes(16).toString("hex");
@@ -134,6 +150,7 @@ function page(): string {
 const api = acquireVsCodeApi();
 const codes = ${JSON.stringify(MEASURED)};
 const extra = ${JSON.stringify(extra)};
+const translated = ${JSON.stringify(translatedPairs())};
 const main = getComputedStyle(document.documentElement).getPropertyValue("--vscode-font-family");
 const os = /Segoe/.test(main) ? "windows" : /-apple-system/.test(main) ? "mac" : "linux";
 const fonts = main.replace(/,?\\s*sans-serif\\s*$/, "");
@@ -168,6 +185,13 @@ function measure(size) {
             }
         }),
     );
+    for (const pair of translated) {
+        const [a, b] = pair;
+        const difference = inThousandths(width(pair) - width(a) - width(b));
+        if (difference !== 0) {
+            pairs[pair] = difference;
+        }
+    }
     return { chars, pairs };
 }
 document.fonts.ready.then(() => {
