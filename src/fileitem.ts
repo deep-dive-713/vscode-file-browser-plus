@@ -102,7 +102,7 @@ export function dotItem(
   size?: FolderSizeText,
 ): FileItem {
   const { prefix, iconPath, resourceUri } = iconOf(uri, FileType.Directory);
-  const item: FileItem = {
+  return {
     name,
     plainLabel: prefix + name,
     label: prefix + name,
@@ -113,8 +113,6 @@ export function dotItem(
     buttons: [itemActionsButton],
     folderSize: size,
   };
-  describeDot(item);
-  return item;
 }
 
 export function isDot(item: FileItem): boolean {

@@ -538,7 +538,6 @@ export class FileBrowser {
     if (isStale()) {
       return;
     }
-    updateDescriptions(items);
     this.keepMarks(items, path);
     if (this.choosing) {
       const run = this.saving ? Action.SaveHere : Action.TransferHere;
@@ -565,6 +564,8 @@ export class FileBrowser {
         dotItem("..", path.parent().uri, this.sizes.text(path.parent().fsPath)),
       );
     }
+    // With `.` and `..`, whose sizes are in the columns too.
+    updateDescriptions(items);
     this.items = items;
     this.listed = path;
     this.watch(path);
