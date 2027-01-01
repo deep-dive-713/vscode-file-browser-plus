@@ -336,12 +336,6 @@
         "when": "inFileBrowserPlus"
       },
       {
-        "key": "ctrl+shift+s",
-        "mac": "cmd+shift+s",
-        "command": "file-browser-plus.saveNewFile",
-        "when": "editorTextFocus && resourceScheme == untitled && !notebookType"
-      },
-      {
         "key": "ctrl+d",
         "command": "file-browser-plus.changeDateFormat",
         "when": "inFileBrowserPlus"
