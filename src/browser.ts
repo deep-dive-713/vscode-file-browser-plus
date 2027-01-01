@@ -541,11 +541,7 @@ export class FileBrowser {
       items.splice(
         at + (isAfterDot ? 1 : 0),
         0,
-        dotItem(
-          "..",
-          path.parent().uri,
-          this.sizes.text(path.parent().fsPath),
-        ),
+        dotItem("..", path.parent().uri, this.sizes.text(path.parent().fsPath)),
       );
     }
     this.items = items;
@@ -1868,8 +1864,8 @@ export class FileBrowser {
 
   /**
    * Add up the size of the selected folder in the background and show it next to the
-   * folder. For `.`, also that of each folder in it. Stops when the browser is closed, another folder is listed, or the time limit
-   * (`file-browser-plus.folderSizeTimeLimit`) passes.
+   * folder. For `.`, also that of each folder in it. Stops when the browser is closed, another
+   * folder is listed, or the time limit (`file-browser-plus.folderSizeTimeLimit`) passes.
    */
   async calculateFolderSize() {
     if (this.returnTo) {

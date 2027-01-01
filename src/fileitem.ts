@@ -238,9 +238,7 @@ export function updateDescriptions(items: FileItem[]) {
   alignColumns(rows, SIZE_COLUMN).forEach((row, i) =>
     describeInColumns(files[i], row),
   );
-  items
-    .filter((item) => isDot(item) && !hasColumns(item))
-    .forEach(describeDot);
+  items.filter((item) => isDot(item) && !hasColumns(item)).forEach(describeDot);
 }
 
 /** Whether to show the owner and the group. Windows has no such ids. */

@@ -123,7 +123,8 @@ interface SizeList {
   isAt: (folder: Path) => boolean;
   /**
    * Show the sizes known now: that of `name` in `folder`, or without a name those of all in it,
-   * its own and that of the folder above. `done` tells that they are final, so that the list can be sorted by them.
+   * its own and that of the folder above. `done` tells that they are final, so that the list can
+   * be sorted by them.
    */
   show: (folder: Path, name: string | undefined, done: boolean) => void;
 }
