@@ -16,7 +16,8 @@ differs from the original.
 
 Click the folder icon at the top of the Explorer, or run "File Browser Plus: Open" from the command
 palette. The list starts in the folder of the file you are editing, or else in your workspace or home
-folder.
+folder. When you open it again, it starts in the folder where you closed it. The setting `startIn` can
+change that.
 
 - Type a part of a name and press `Enter` to open the best match. `Tab` completes the name.
 - `→` goes into a folder, and `←` goes up to its parent.
@@ -64,7 +65,7 @@ the settings.
 
 ### See details
 
-- Permissions (`drwxr-xr-x`), owner, group, size (`4.0K`), date and link target are shown in
+- Permissions (`drwxr-xr-x`), owner, group, date, size (`4.0K`) and link target are shown in
   columns. Each can be turned off. Permissions, owner and group are not shown on Windows. An owner
   or group is shown as a number where its name can't be looked up.
 - Files have the icons of your file icon theme in VS Code 1.108 or later.
@@ -75,7 +76,8 @@ the settings.
   list.
 - `Ctrl + I` hides or shows dotfiles.
 - `Ctrl + U` adds up the size of the selected folder in the background. On `.`, it does so for every
-  folder in the list. The sizes are kept until you close the list, and are used for sorting.
+  folder in the list, and on `..` it adds up the parent folder. Folder sizes appear in the
+  same column as file sizes. They are kept until you close the list, and are used for sorting.
 - The list is updated when something in the folder changes.
 
 ### Work on files and folders
@@ -166,6 +168,14 @@ All names start with `file-browser-plus.`.
 | `sortBy`          | `"name"` | How to sort at first: `name`, `modified` or `size`                      |
 | `previewFiles`    | `false`  | Preview the selected file from the start                                |
 | `recentMaxItems`  | `10`     | How many recent folders, and files, to list. `0` stops remembering them |
+
+### Where the list starts
+
+`startIn` sets where the list starts when you open it again in the same window:
+
+- `"lastFolder"` (default): in the folder where you closed it, with nothing typed.
+- `"lastSearch"`: the same, but if you were searching, the search and its text come back.
+- `"currentFile"`: in the folder of the file you are editing.
 
 ### Bookmarks, search and folder sizes
 

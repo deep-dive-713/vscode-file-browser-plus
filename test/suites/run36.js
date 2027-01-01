@@ -1,4 +1,6 @@
 // The Japanese texts: of the commands and settings, of the list, and those put together from parts.
+// The size of a folder in the list, with what is shown after the other details.
+const sizeOf = (i) => (i?.folderSize ? `${i.folderSize.size} ${i.folderSize.note}`.trim() : '');
 const vscode = require('vscode'), fs = require('fs'), path = require('path'), os = require('os');
 exports.run = async () => {
     const log = [];
@@ -51,7 +53,7 @@ exports.run = async () => {
         ck('actions', labels()[0] === 'このフォルダーを開く' && labels().every((t) => /[ぁ-んァ-ヶ一-龠]/.test(t)), labels()); await shot('actions');
         await b.stepOut(); await settle();
         await sel('d'); await b.calculateSelectedSize(); await sleep(400);
-        ck('folder size', b.items.find((i) => i.name === 'd').extraDescription === 'Σ 2.0K (1 ファイル)', b.items.find((i) => i.name === 'd').extraDescription);
+        ck('folder size', sizeOf(b.items.find((i) => i.name === 'd')) === 'Σ 2.0K (1 ファイル)', sizeOf(b.items.find((i) => i.name === 'd')));
 
         await b.toggleContents(); b.current.value = 'needle'; await sleep(900); await settle();
         ck('text in files', b.current.title === `ファイルの中を検索: ${base} 以下` && b.current.items.length === 1, [b.current.title, b.current.items.length]);

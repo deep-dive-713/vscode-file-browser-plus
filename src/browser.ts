@@ -77,7 +77,13 @@ import {
   runTransfer,
 } from "./transfer";
 import { placeOf, splitLine, typedPath } from "./typed";
-import { history, recordVisit } from "./visits";
+import {
+  history,
+  recordVisit,
+  rememberClosed,
+  Search,
+  SearchKind,
+} from "./visits";
 
 /** The list that is open, if any. */
 export let active: Option<FileBrowser> = None;
@@ -87,8 +93,12 @@ export function setContext(state: boolean) {
 }
 
 /** Open the list. With `saving`, to choose where to save that new file. */
-export function openList(path: Path, file: Option<string>, saving?: Saving) {
-  const list = new FileBrowser(path, file, saving);
+export function openList(
+  path: Path,
+  file: Option<string>,
+  { saving, search }: { saving?: Saving; search?: Search } = {},
+) {
+  const list = new FileBrowser(path, file, saving, search);
   active = Some(list);
   setContext(true);
   return list;
@@ -128,8 +138,7 @@ export class FileBrowser {
   clearingValue: boolean = false;
   disposed: boolean = false;
   autoCompletion?: AutoCompletion;
-  /** What is searched in the subfolders: the names of files and folders, or text in files. */
-  search?: "names" | "contents";
+  search?: SearchKind;
   /** Whether `items` are those of all subfolders (or lines in their files). */
   get searching(): boolean {
     return this.search !== undefined;
@@ -168,11 +177,12 @@ export class FileBrowser {
     show: (folder, name, done) => this.showSizes(folder, name, done),
   });
 
-  /** With `saving`, the user chooses where to save that new file. */
+  /** With `saving`, the user chooses where to save that new file. `search` is done at once. */
   constructor(
     path: Path,
     file: Option<string>,
     readonly saving?: Saving,
+    search?: Search,
   ) {
     this.path = path;
     this.file = file;
@@ -204,7 +214,11 @@ export class FileBrowser {
     });
     this.current.onDidTriggerButton(this.onDidTriggerButton.bind(this));
     this.current.onDidTriggerItemButton(this.onDidTriggerItemButton.bind(this));
-    this.update().then(() => {
+    if (search) {
+      this.search = search.kind;
+      this.current.value = search.text;
+    }
+    this.update(search !== undefined).then(() => {
       this.ready = true;
       this.showHint();
     });
@@ -214,6 +228,13 @@ export class FileBrowser {
   dispose(keepPreview = false): Promise<void> {
     if (!this.inActions && !this.disposed) {
       this.rememberSelection();
+    }
+    // Choosing where to save a file is another task than the one to come back to.
+    if (!this.disposed && !this.saving) {
+      rememberClosed(
+        this.folderPath(),
+        this.search && { kind: this.search, text: this.current.value },
+      );
     }
     const restored = this.preview.end(!keepPreview);
     this.disposed = true;
@@ -517,7 +538,6 @@ export class FileBrowser {
     if (isStale()) {
       return;
     }
-    updateDescriptions(items);
     this.keepMarks(items, path);
     if (this.choosing) {
       const run = this.saving ? Action.SaveHere : Action.TransferHere;
@@ -541,9 +561,11 @@ export class FileBrowser {
       items.splice(
         at + (isAfterDot ? 1 : 0),
         0,
-        dotItem("..", path.parent().uri),
+        dotItem("..", path.parent().uri, this.sizes.text(path.parent().fsPath)),
       );
     }
+    // With `.` and `..`, whose sizes are in the columns too.
+    updateDescriptions(items);
     this.items = items;
     this.listed = path;
     this.watch(path);
@@ -1911,14 +1933,15 @@ export class FileBrowser {
 
   /**
    * Add up the size of the selected folder in the background and show it next to the
-   * folder. Stops when the browser is closed, another folder is listed, or the time limit
-   * (`file-browser-plus.folderSizeTimeLimit`) passes.
+   * folder. For `.`, also that of each folder in it. Stops when the browser is closed, another
+   * folder is listed, or the time limit (`file-browser-plus.folderSizeTimeLimit`) passes.
    */
   async calculateFolderSize() {
     if (this.returnTo) {
+      const { name } = this.returnTo;
       this.leaveActions();
       await this.update();
-      await this.sizes.measureAll(this.path);
+      await this.measureDot(name);
       return;
     }
     const name = this.popName();
@@ -1927,20 +1950,23 @@ export class FileBrowser {
     await this.sizes.measure(this.path, name, () => this.update());
   }
 
+  /** For `..` only its total, as the folders in it are not listed here. */
+  private async measureDot(name: string) {
+    if (name === "..") {
+      await this.sizes.measure(this.path, name);
+    } else {
+      await this.sizes.measureAll(this.path);
+    }
+  }
+
   /** `calculateFolderSize()` for the item selected in the list. */
   async calculateSelectedSize() {
     if (this.inActions || this.updating || this.choosing) {
       return;
     }
     const item = this.current.activeItems[0];
-    if (item?.action === Action.ParentFolder) {
-      vscode.window.showInformationMessage(
-        l10n.t("Go to the parent folder and calculate the size of . there"),
-      );
-      return;
-    }
-    if (item?.action === Action.CurrentFolder && canUseNodeFs(this.path.uri)) {
-      await this.sizes.measureAll(this.path);
+    if (item && isDot(item) && canUseNodeFs(this.path.uri)) {
+      await this.measureDot(item.name);
       return;
     }
     if (this.marked.size > 0 && canUseNodeFs(this.path.uri)) {
@@ -1969,11 +1995,11 @@ export class FileBrowser {
     }
   }
 
-  /** Show the sizes known now of the folder `name` in `folder`, or of all in it and of itself. */
+  /** Show the sizes known now of `name` in `folder`, or of all in it, of itself and above it. */
   private showSizes(folder: Path, name: string | undefined, done: boolean) {
     const items = this.items.filter((item) =>
       name === undefined
-        ? item.action === undefined || item.name === "."
+        ? item.action === undefined || isDot(item)
         : item.name === name,
     );
     if (this.disposed || items.length === 0 || !this.listed?.equals(folder)) {
@@ -1993,7 +2019,7 @@ export class FileBrowser {
   private showFolderSize(item: FileItem, parent: Path) {
     const path =
       item.name === "." ? parent.fsPath : OSPath.join(parent.fsPath, item.name);
-    item.extraDescription = this.sizes.text(path);
+    item.folderSize = this.sizes.text(path);
     item.folderBytes = this.sizes.bytes(path);
   }
 

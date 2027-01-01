@@ -12,6 +12,7 @@ export enum ConfigItem {
   ShowModified = "showModified",
   DateFormat = "dateFormat",
   SortBy = "sortBy",
+  StartIn = "startIn",
   PreviewFiles = "previewFiles",
   RecentMaxItems = "recentMaxItems",
   ShowLinkTarget = "showLinkTarget",

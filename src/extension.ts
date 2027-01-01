@@ -13,6 +13,7 @@ import { Path } from "./path";
 import { choosePlace, removeSelectedPlace } from "./places";
 import { activeUri, trackRecent } from "./recent";
 import { savingOf } from "./save";
+import { whereClosed } from "./visits";
 
 /** The first folder of the workspace, or the home folder. */
 const startFolder = () =>
@@ -85,8 +86,18 @@ export function activate(context: vscode.ExtensionContext) {
       path = new Path(uri);
       file = path.pop();
     }
+    const last = await whereClosed();
     // The first time, before the list is shown, as the tab for it could close the list.
-    if (await measure()) {
+    if (!(await measure())) {
+      return;
+    }
+    // `active` may have changed since it was looked at above.
+    const opened = active as Option<FileBrowser>;
+    if (opened.isSome()) {
+      opened.value.show();
+    } else if (last) {
+      openList(last.folder, last.file, { search: last.search });
+    } else {
       openList(path, file);
     }
   });
@@ -122,7 +133,7 @@ export function activate(context: vscode.ExtensionContext) {
       : new Path(startFolder());
     if (await measure()) {
       active.ifSome((active) => active.dispose());
-      openList(folder, None, savingOf(document));
+      openList(folder, None, { saving: savingOf(document) });
     }
   });
   register("goToPlace", async () => {
